@@ -2,7 +2,7 @@
 // read and hear them in your language. Delegates and guides also speak; a guide looks after a room.
 import { $, $$, el, toast, api, store, COUNTRIES, countryName, guessCountry, langColor, fillLanguageSelect, guessLanguage, speechLocale, timeOf, flagImg, flagUrl, AVATAR_COLORS, ROLE_NAMES, deviceId } from './util.js';
 import { createMap } from './map.js';
-import { Mic, Voice } from './speech.js';
+import { Mic, Voice, isIOS, isAndroid } from './speech.js';
 
 const params = new URLSearchParams(location.search);
 const HOST_KEY = params.get('host') || store.get('si:host', sessionStorage) || '';
@@ -26,6 +26,12 @@ const isGuide = (p) => !!p && (p.role === 'guide' || p.role === 'host');
 /** Am I the guide of this room? (An organiser is, in every room.) */
 const inCharge = (zoneId) => !!S.me && (S.me.role === 'host' || (S.me.role === 'guide' && S.me.charge === zoneId));
 const mayTalk = () => { const c = person(S.me && S.me.id); return !!c && c.can; };
+const room = (id) => S.rooms[id] || {};
+const MIC_SVG = '<path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6.5-3.5a1 1 0 0 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 0 0-2 0 6.5 6.5 0 0 0 5.5 6.4V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.1a6.5 6.5 0 0 0 5.5-6.4z"/><line class="slash" x1="4" y1="3" x2="20" y2="21"/>';
+function micIcon() { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'mic on'); svg.setAttribute('role', 'img'); svg.innerHTML = MIC_SVG; return svg; }
+/** The next room on the route, after the one you are in. */
+const nextZone = () => { const zs = S.venue.zones, i = zs.findIndex((z) => z.id === (S.me && S.me.zone)); return i >= 0 && i < zs.length - 1 ? zs[i + 1] : null; };
+const wide = () => window.innerWidth > 860;
 
 /** True when this part of the screen already shows exactly this data. The venue sends an update whenever anything
  *  changes in any room; redrawing only on a real change keeps buttons from being replaced under someone's finger. */
@@ -57,10 +63,10 @@ function gone(title, msg) {
       tip.hidden = !text || !e; if (text && e) { tip.textContent = text; tip.style.left = e.clientX + 'px'; tip.style.top = e.clientY + 'px'; }
     },
   });
-  map.update({ people: [], me: null, floors: {} });
-  // tell the map which part of the window the panel covers, so it keeps the venue in the free part
-  const insets = () => map.setInsets(window.innerWidth > 860 ? { right: $('#panel').offsetWidth + 12, bottom: 0 } : { right: 0, bottom: 0 });
-  insets(); window.addEventListener('resize', () => { insets(); map.view(S.viewKind, S.me && S.me.zone); });
+  map.update({ people: [], me: null, floors: {}, rooms: {} });
+  // tell the map which parts of the window the panels cover, so it keeps the venue in the free part
+  const insets = () => map.setInsets(wide() ? { right: $('#panel').offsetWidth + 12, left: $('#rooms-card').classList.contains('folded') ? 0 : $('#rooms-card').offsetWidth + 12 } : {});
+  S.insets = insets; insets(); window.addEventListener('resize', () => { insets(); map.view(S.viewKind, S.me && S.me.zone); });
   map.view('venue');
 
   if (S.cfg.engines.test) setupNote('Test mode: translations are placeholders like "[kn] text", not real.');
@@ -95,14 +101,19 @@ function setupJoin() {
   fillLanguageSelect($('#j-lang'), S.cfg, profile.lang || guessLanguage(S.cfg));
   fillRoomSelect($('#j-charge'), profile.charge, 'I will choose inside');
   $('#j-name').value = profile.name || '';
+  const needPhone = S.cfg.limits.requirePhone && !HOST_KEY; $('#f-phone').hidden = !needPhone; $('#j-phone').value = profile.phone || '';
+  // a plain tip for the phone in hand (the QR codes for Android and iPhone lead here too)
+  const tip = $('#j-tip'), d = isIOS ? 'ios' : isAndroid ? 'android' : params.get('d'), safari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS|FBAN|FBAV|Instagram|Line\//i.test(navigator.userAgent);
+  if (d === 'ios') { tip.hidden = false; tip.textContent = (safari || !isIOS ? 'iPhone and iPad: ' : 'iPhone and iPad: this works best in Safari (open this page there). ') + 'tap Test sound once before entering. If you hear nothing, switch off silent mode (the switch on the side) and turn the volume up. Earphones are best in the hall.'; }
+  else if (d === 'android') { tip.hidden = false; tip.textContent = 'Android: use Chrome. Tap Test sound once before entering, and allow the microphone when asked.'; }
   joinAvatar = avatarPicker($('#j-avatar'), country.value, profile.avatar);
   country.addEventListener('change', () => { joinAvatar.country = country.value; joinAvatar.draw(); });
   const HINTS = {
-    visitor: `No pass needed. You listen and read in your own language. ${free} free entries a day; after that a guide lets you in.`,
+    visitor: `No pass needed. You listen and read in your own language. ${free} free entries a day; after that a guide lets you in.${S.cfg.limits.sessionMinutes ? ` Each visit lasts up to ${S.cfg.limits.sessionMinutes / 60} hours.` : ''}`,
     delegate: 'You listen, speak and type, in your own language. Enter the pass for delegates.',
     guide: 'You look after one room: you can always speak, mute the room, and let delegates speak. Enter the pass for guides.',
   };
-  let role = HOST_KEY ? 'delegate' : (profile.role in HINTS ? profile.role : 'visitor');
+  let role = HOST_KEY ? 'delegate' : (params.get('as') === 'visitor' ? 'visitor' : (profile.role in HINTS ? profile.role : 'visitor'));
   const setRole = (r) => {
     role = r; for (const b of $$('#j-role button')) b.setAttribute('aria-checked', b.dataset.v === r);
     $('#j-role-hint').textContent = HOST_KEY ? 'You opened the organiser link: you will enter with the controls of a guide in every room.' : HINTS[r];
@@ -115,8 +126,9 @@ function setupJoin() {
   $('#j-lang').addEventListener('change', () => { $('#test-result').textContent = ''; });
   $('#join-form').addEventListener('submit', (e) => {
     e.preventDefault(); voice.unlock();
-    const j = { role, name: $('#j-name').value.trim(), country: country.value, lang: $('#j-lang').value, avatar: joinAvatar.value, charge: role === 'guide' ? $('#j-charge').value || undefined : undefined, device: deviceId() };
+    const j = { role, name: $('#j-name').value.trim(), country: country.value, lang: $('#j-lang').value, avatar: joinAvatar.value, charge: role === 'guide' ? $('#j-charge').value || undefined : undefined, device: deviceId(), phone: needPhone ? $('#j-phone').value.trim() : undefined };
     if (!j.name) { $('#join-err').textContent = 'Please enter your name.'; return; }
+    if (needPhone && j.phone.replace(/\D/g, '').length < 7) { $('#join-err').textContent = 'Please enter your mobile number.'; $('#j-phone').focus(); return; }
     if (role !== 'visitor' && !HOST_KEY && !$('#j-pass').value.trim()) { $('#join-err').textContent = 'Please enter the pass.'; $('#j-pass').focus(); return; }
     store.set('si:profile', j); // the pass itself is kept only for this browser tab
     $('#join-err').textContent = ''; $('#join-go').disabled = true; $('#join-go').textContent = 'Entering…';
@@ -183,15 +195,25 @@ const on = {
     $('#waiting-guides').textContent = m.guides ? 'Keep this page open. You will enter as soon as a guide agrees.' : 'No guide is online right now. Keep this page open, or ask at the registration desk.';
     if (!$('#join').open) $('#join').showModal();
   },
-  refused(m) { store.del(sessionKey(), sessionStorage); dropSocket(); S.me = null; showJoin(m.msg); if (m.code === 'pass') $('#j-pass').select(); },
+  refused(m) { store.del(sessionKey(), sessionStorage); dropSocket(); S.me = null; showJoin(m.msg); if (m.code === 'pass') $('#j-pass').select(); if (m.code === 'phone') $('#j-phone').select(); },
+  // The server sends only what changed: the people of my room, the numbers of every room, my own card, visitors waiting (guides).
   state(m) {
-    S.people = m.people; S.floors = m.floors; S.rooms = m.rooms || {}; S.requests = m.requests || [];
-    const meNow = person(S.me && S.me.id); if (meNow) Object.assign(S.me, { zone: meNow.zone, lang: meNow.lang, role: meNow.role, charge: meNow.charge || null, avatar: meNow.avatar });
-    map.update({ people: S.people.map((p) => ({ ...p, langName: langName(p.lang), roleName: p.role === 'delegate' ? '' : ROLE_NAMES[p.role] })), me: S.me && S.me.id, floors: S.floors });
-    renderRoom(); renderGuide(); renderComposer(); if ($('#rooms-dialog').open) renderRooms();
+    if (m.people) S.people = m.people;                        // the whole room (on arriving or walking in)
+    if (m.gone) S.people = S.people.filter((p) => !m.gone.includes(p.id)); // afterwards only who went…
+    if (m.up) for (const c of m.up) { const i = S.people.findIndex((p) => p.id === c.id); if (i >= 0) S.people[i] = c; else S.people.push(c); } // …and who came or changed
+    if (m.floors) S.floors = m.floors;
+    if (m.rooms) S.rooms = m.rooms;
+    if (m.requests) S.requests = m.requests;
+    if (m.you) { // in a very full room not everyone is listed, but I always am
+      const i = S.people.findIndex((p) => p.id === m.you.id); if (i >= 0) S.people[i] = m.you; else S.people.push(m.you);
+      if (S.me) Object.assign(S.me, { zone: m.you.zone, lang: m.you.lang, role: m.you.role, charge: m.you.charge || null, avatar: m.you.avatar });
+    }
+    if (S.me) S.people = S.people.filter((p) => p.zone === S.me.zone);
+    map.update({ people: S.people.map((p) => ({ ...p, langName: langName(p.lang), roleName: p.role === 'delegate' ? '' : ROLE_NAMES[p.role] })), me: S.me && S.me.id, floors: S.floors, rooms: S.rooms });
+    renderRoom(); renderGuide(); renderComposer(); renderRooms();
   },
   utterance(m) { addUtterance(m); },
-  interim(m) { const p = person(m.from); if (!p) return; showLive(p.name, m.text === '…' ? '' : m.text); map.caption(m.from, p.name, m.text, true); },
+  interim(m) { const name = m.name || (person(m.from) || {}).name; if (!name) return; showLive(name, m.text === '…' ? '' : m.text); map.caption(m.from, name, m.text, true); },
   floor(m) {
     S.resume = false;
     if (m.event === 'granted') { if (S.talk === 'live') flushHeld(); else startTalking(); }
@@ -203,26 +225,28 @@ const on = {
     const saved = store.get(sessionKey(), sessionStorage); if (saved) store.set(sessionKey(), { ...saved, zone: m.zone }, sessionStorage);
     $('#log').textContent = ''; S.seen.clear(); $('#empty').hidden = false;
     for (const u of m.history) addUtterance(u);
-    renderRoom(); renderGuide(); renderComposer(); map.view('zone', m.zone); pressView('zone');
-    if ($('#rooms-dialog').open) $('#rooms-dialog').close();
+    S.people = S.people.filter((p) => p.id === S.me.id); S.floors = {}; // the new room's people follow in the next message
+    renderRoom(); renderGuide(); renderComposer(); renderRooms(); map.view('zone', m.zone); pressView('zone');
+    closeRooms();
   },
   about(m) { if (!S.about || !m.id || S.about.id !== m.id) $('#about').classList.remove('open'); S.about = m.id ? m : null; renderAbout(); },
   notice(m) { toast(m.msg, 5500); },
   error(m) { if (m.code === 'floor' && S.talk !== 'live') return; toast(m.msg, 4200); if (m.code === 'floor' || m.code === 'muted') stopTalking(true); },
-  left() { backToWelcome(); },
+  left(m) { backToWelcome(m && m.msg); },
   removed(m) { store.del(sessionKey(), sessionStorage); gone('You have left the venue', m.msg); },
   ended(m) { store.del(sessionKey(), sessionStorage); gone('This space is closed', m.msg); },
   pong() {},
 };
 /** After Leave: forget this visit and show the welcome screen again. */
-function backToWelcome() {
+function backToWelcome(msg) {
   store.del(sessionKey(), sessionStorage); stopTalking(true); voice.stop(); hideLive(); dropSocket();
   S.me = null; S.people = []; S.floors = {}; S.rooms = {}; S.requests = []; S.about = null; S.seen.clear();
   $('#log').textContent = ''; $('#empty').hidden = false; $('#here').textContent = ''; delete $('#here').dataset.sig; delete $('#guide-bar').dataset.sig; $('#guide-bar').hidden = true; $('#room-note').hidden = true; $('#about').hidden = true;
   $('#room-name').textContent = '…'; $('#room-sub').textContent = 'You have left the venue.'; $('#where-name').textContent = '…'; $('#me-name').textContent = 'Me';
   for (const d of $$('dialog[open]')) d.close();
-  map.update({ people: [], me: null, floors: {} }); map.view('venue'); pressView('venue');
-  showJoin('');
+  map.update({ people: [], me: null, floors: {}, rooms: {} }); map.view('venue'); pressView('venue'); renderRooms(); closeRooms();
+  $('#copy-chat').hidden = true; $('#next-room').hidden = true;
+  showJoin(msg || '');
 }
 
 // ---------------------------------------------------------------- the conversation
@@ -309,14 +333,15 @@ function stopTalking(quiet = false) {
 /** The big button: Speak or Stop for people who may talk, Raise hand for a delegate in a muted room. */
 function pressTalk() {
   voice.unlock(); if (!S.me || S.me.role === 'visitor') return;
+  Mic.prime(); // iPhones: sound machinery may only be started from a tap
   if (S.talk !== 'idle') return stopTalking();
   if (!mayTalk()) { const c = person(S.me.id); return send({ type: 'hand', up: !(c && c.hand) }); }
-  if (!Mic.hasNative && !(S.cfg.engines.serverStt && Mic.canRecord)) return toast('This browser cannot turn speech into text. Use Chrome or Edge, or type your message.', 6000);
+  if (!Mic.hasNative && !(S.cfg.engines.serverStt && Mic.canRecord)) return toast(isIOS ? 'This browser cannot turn speech into text. Open this page in Safari, or type your message.' : 'This browser cannot turn speech into text. Use Chrome or Edge, or type your message.', 6000);
   setTalk('asking'); send({ type: 'floor', action: 'request' }); renderComposer();
 }
 function goTo(zoneId) {
   if (!S.me) return;
-  if (zoneId === S.me.zone) { map.view('zone', zoneId); pressView('zone'); if ($('#rooms-dialog').open) $('#rooms-dialog').close(); return; }
+  if (zoneId === S.me.zone) { map.view('zone', zoneId); pressView('zone'); closeRooms(); return; }
   if (S.talk !== 'idle') stopTalking();
   send({ type: 'move', zone: zoneId });
 }
@@ -335,35 +360,38 @@ function renderSound() {
   $('#sound-toggle').textContent = prefs.sound ? 'Turn sound off' : 'Turn sound on';
 }
 function personChip(p, speakerId) {
-  const me = p.id === S.me.id, lone = p.role === 'delegate' && !p.can && !(S.rooms[p.zone] || {}).muteAll; // muted individually
+  const me = p.id === S.me.id, lone = p.role === 'delegate' && !p.can && !room(p.zone).muteAll; // muted individually
   return el('button', { class: 'person' + (p.id === speakerId ? ' speaking' : '') + (p.hand ? ' hand' : '') + (p.role === 'visitor' ? ' visitor' : ''), title: `${p.name} · ${[ROLE_NAMES[p.role], countryName(p.country), langEnglish(p.lang)].filter(Boolean).join(' · ')}`, onclick: () => (me ? openMe() : showPerson(p.id)) },
     p.hand ? el('span', { class: 'hand-up', title: 'Hand raised' }, '✋') : null,
     flagImg(p.country) || el('span', { class: 'dot', style: `--lc:${langColor(p.lang)}` }), el('b', {}, me ? 'You' : p.name), el('span', { class: 'lg' }, langName(p.lang)), roleBadge(p.role), lone ? el('span', { class: 'badge quiet' }, 'Muted') : null);
 }
 function renderRoom() {
   const z = myZone(); if (!z) return;
-  const here = S.people.filter((p) => p.zone === z.id), langs = new Set(here.map((p) => p.lang)), f = S.floors[z.id] || {};
-  $('#where-name').textContent = z.name; $('#room-name').textContent = z.name;
-  $('#room-sub').textContent = (z.sub ? z.sub + ' · ' : '') + (here.length <= 1 ? 'You are the only one here right now.' : `${count(here.length, 'person', 'people')} here, speaking ${count(langs.size, 'language', 'languages')}`);
+  const here = S.people.filter((p) => p.zone === z.id), langs = new Set(here.map((p) => p.lang)), f = S.floors[z.id] || {}, total = Math.max(here.length, room(z.id).n || 0), extra = total - here.length;
+  $('#where-name').textContent = z.name; $('#room-name').textContent = `${S.venue.zones.indexOf(z) + 1}. ${z.name}`;
+  $('#room-sub').textContent = (z.sub ? z.sub + ' · ' : '') + (total <= 1 ? 'You are the only one here right now.' : `${count(total, 'person', 'people')} here` + (extra ? '' : `, speaking ${count(langs.size, 'language', 'languages')}`));
+  const nx = nextZone(), nb = $('#next-room'); nb.hidden = !nx; if (nx) { nb.textContent = `Next: ${nx.name} ▶`; nb.onclick = () => goTo(nx.id); }
+  $('#copy-chat').hidden = S.me.role === 'visitor';
   const order = (p) => (p.id === S.me.id ? 16 : 0) + (p.id === f.speaker ? 8 : 0) + (p.hand ? 4 : 0) + (isGuide(p) ? 2 : 0) + (p.role === 'delegate' ? 1 : 0);
-  const box = $('#here'), mutedNow = !!(S.rooms[z.id] || {}).muteAll;
+  const box = $('#here'), mutedNow = !!room(z.id).muteAll;
   here.sort((a, b) => order(b) - order(a) || a.name.localeCompare(b.name));
-  if (!unchanged(box, [S.me.id, f.speaker, mutedNow, box.classList.contains('open'), here.map((p) => [p.id, p.name, p.country, p.lang, p.role, p.hand, p.can])])) {
+  if (!unchanged(box, [S.me.id, f.speaker, mutedNow, extra, box.classList.contains('open'), here.map((p) => [p.id, p.name, p.country, p.lang, p.role, p.hand, p.can])])) {
     box.textContent = ''; for (const p of here) box.append(personChip(p, f.speaker));
+    if (extra > 0) box.append(el('span', { class: 'person visitor', style: 'cursor:default' }, `and ${extra} more`));
   }
   const more = $('#here-more'); more.hidden = box.scrollHeight <= box.clientHeight + 4 && !box.classList.contains('open');
-  more.textContent = box.classList.contains('open') ? 'Show fewer' : `Show all ${here.length} people`;
+  more.textContent = box.classList.contains('open') ? 'Show fewer' : (extra > 0 ? 'Show more people' : `Show all ${here.length} people`);
   // one line everyone sees: who the guide is, and whether the room is muted
-  const guides = S.people.filter((p) => p.role === 'guide' && p.charge === z.id), muted = !!(S.rooms[z.id] || {}).muteAll, note = $('#room-note');
+  const guides = room(z.id).guides || [], muted = !!room(z.id).muteAll, note = $('#room-note'), iGuide = S.me.role === 'guide' && S.me.charge === z.id;
   note.hidden = !guides.length && !muted; note.classList.toggle('muted-room', muted); note.textContent = '';
-  if (guides.length) note.append(el('b', {}, guides.length === 1 ? 'Guide: ' : 'Guides: '), guides.map((g) => (g.id === S.me.id ? 'you' : g.name)).join(', '), '. ');
+  if (guides.length) { const others = guides.slice(); if (iGuide) { const i = others.indexOf(S.me.name); if (i >= 0) others.splice(i, 1); others.unshift('you'); } note.append(el('b', {}, guides.length === 1 ? 'Guide: ' : 'Guides: '), others.join(', '), '. '); }
   if (muted) note.append('The room is muted: only the guide speaks. Delegates can raise a hand.');
   renderAbout();
 }
 /** The guide's own controls: mute the room, answer raised hands, let waiting visitors in. */
 function renderGuide() {
   const bar = $('#guide-bar'), z = myZone(); bar.hidden = !isGuide(S.me) || !z; if (bar.hidden) return;
-  const mine = inCharge(z.id), muted = !!(S.rooms[z.id] || {}).muteAll, here = S.people.filter((p) => p.zone === z.id), act = $('#gb-action');
+  const mine = inCharge(z.id), muted = !!room(z.id).muteAll, here = S.people.filter((p) => p.zone === z.id), act = $('#gb-action');
   if (unchanged(bar, [z.id, mine, muted, S.me.charge, S.requests.map((r) => r.id), here.filter((q) => q.role === 'delegate').map((q) => [q.id, q.name, q.lang, q.hand, q.can])])) return;
   if (mine) {
     $('#gb-text').textContent = muted ? 'You are the guide here. The room is muted.' : 'You are the guide here. Everyone can speak.';
@@ -387,7 +415,7 @@ function renderGuide() {
 function renderComposer() {
   if (!S.me) return;
   const z = S.me.zone, f = S.floors[z] || { speaker: null, queue: [] }, sp = person(f.speaker), card = person(S.me.id) || {}, can = !!card.can, visitor = S.me.role === 'visitor';
-  const b = $('#talk'), line = $('#floor-line'), pos = f.queue.indexOf(S.me.id) + 1, muted = !!(S.rooms[z] || {}).muteAll;
+  const b = $('#talk'), line = $('#floor-line'), pos = f.queue.indexOf(S.me.id) + 1, muted = !!room(z).muteAll;
   document.body.classList.toggle('is-visitor', visitor);
   $('#empty').textContent = visitor ? 'Nobody has spoken here yet. What is said here will appear in your language.' : 'Nobody has spoken here yet. Tap Speak and talk in your own language, or type below.';
   line.textContent = '';
@@ -403,33 +431,57 @@ function renderComposer() {
   else line.append(muted && !isGuide(S.me) ? 'The guide has allowed you to speak. Tap Speak.' : 'One person speaks at a time. Tap Speak to talk.');
 }
 const roomRows = new Map(); // room id -> the parts of its row in the list
+/** The list of rooms, in walking order: number, name, a microphone that shows open / someone speaking / muted, and how many people. */
 function renderRooms() {
-  const box = $('#rooms');
+  const box = $('#rooms'); if (!S.venue) return;
   if (!roomRows.size) {
-    const groups = S.venue.groups || [...new Set(S.venue.zones.map((z) => z.group || 'Rooms'))];
-    for (const g of groups) {
-      const zs = S.venue.zones.filter((z) => (z.group || 'Rooms') === g); if (!zs.length) continue;
-      const ul = el('ul', { class: 'roomlist' });
-      for (const z of zs) {
-        const go = el('button', { class: 'btn tiny go', onclick: () => goTo(z.id) }, 'Go'), badge = el('span', { class: 'go badge', hidden: true }, 'You are here'), who = el('span', { class: 'who' });
-        const li = el('li', {}, el('span', { class: 'name' }, z.sub ? `${z.name} · ${z.sub}` : z.name), go, badge, who);
-        roomRows.set(z.id, { li, go, badge, who }); ul.append(li);
-      }
-      box.append(el('h3', {}, g), ul);
-    }
+    S.venue.zones.forEach((z, i) => {
+      const mic = micIcon(), info = el('span', { class: 'info' }), cnt = el('span', { class: 'cnt none' }, '0');
+      const btn = el('button', { class: 'room-row', type: 'button', onclick: () => goTo(z.id) }, el('span', { class: 'num' }, String(i + 1)), el('span', { class: 'name' }, z.name), mic, cnt, info);
+      roomRows.set(z.id, { btn, mic, info, cnt }); box.append(el('li', {}, btn));
+    });
   }
+  let total = 0;
   for (const z of S.venue.zones) {
-    const row = roomRows.get(z.id), here = S.people.filter((p) => p.zone === z.id), f = S.floors[z.id], sp = f && person(f.speaker), mine = !!S.me && S.me.zone === z.id, guides = S.people.filter((p) => p.role === 'guide' && p.charge === z.id);
-    const names = here.filter((p) => p.id !== S.me?.id).slice(0, 4).map((p) => p.name).join(', ') + (here.length > 5 ? ` and ${here.length - 4} more` : '');
-    const text = [guides.length ? `Guide: ${guides.map((x) => x.name).join(', ')}` : '', !here.length ? 'Empty' : `${count(here.length, 'person', 'people')}${names ? ': ' + names : ''}`, sp ? `${sp.name} is speaking` : ''].filter(Boolean).join(' · ');
-    if (row.who.textContent !== text) row.who.textContent = text;
-    row.li.classList.toggle('here', mine); row.go.hidden = mine; row.badge.hidden = !mine;
+    const row = roomRows.get(z.id), r = room(z.id), n = r.n || 0, mine = !!S.me && S.me.zone === z.id; total += n;
+    const state = r.muteAll ? 'off' : r.speaking ? 'live' : 'on', say = r.muteAll ? 'Muted by the guide' : r.speaking ? `${r.speaking} is speaking` : 'Open: delegates can speak';
+    if (row.mic.dataset.s !== state) { row.mic.dataset.s = state; row.mic.setAttribute('class', `mic ${state}`); }
+    row.mic.setAttribute('aria-label', say); row.btn.title = `${z.name}: ${count(n, 'person', 'people')}. ${say}.`;
+    const text = [mine ? 'You are here' : '', r.guides && r.guides.length ? `Guide: ${r.guides.join(', ')}` : '', r.muteAll ? 'muted' : (r.speaking ? `${r.speaking} is speaking` : ''), z.sub || ''].filter(Boolean).join(' · ');
+    if (row.info.textContent !== text) row.info.textContent = text;
+    const c = n > 999 ? `${(n / 1000).toFixed(1)}k` : String(n); if (row.cnt.textContent !== c) { row.cnt.textContent = c; row.cnt.classList.toggle('none', !n); }
+    row.btn.classList.toggle('here', mine);
+  }
+  $('#rooms-total').textContent = S.me ? `· ${count(total, 'person', 'people')} in the venue` : '';
+}
+function openRooms() { renderRooms(); $('#rooms-card').classList.add('open'); const here = $('#rooms .here'); if (here) here.scrollIntoView({ block: 'center' }); }
+function closeRooms() { $('#rooms-card').classList.remove('open'); }
+/** Everything said in this room, with times, onto the clipboard (or into a box to copy by hand where the device refuses). */
+async function copyChat() {
+  if (!S.me) return;
+  const stamp = (ts) => new Date(ts).toLocaleString([], { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  const text = (async () => {
+    const t = await api(`/api/thread/${S.code}?pid=${S.me.id}&token=${S.me.token}`);
+    if (!t.lines.length) return '';
+    return [`${S.venue.name} · ${t.room}`, `Copied ${stamp(Date.now())} · read in ${langEnglish(t.lang)} · AI interpretation, not an official record`, '',
+      ...t.lines.map((u) => `[${stamp(u.ts)}] ${u.name}${u.role === 'guide' || u.role === 'host' ? ' (guide)' : ''} · ${langEnglish(u.src)}: ${u.tr ?? u.text}${u.tr != null ? `\n    original: ${u.text}` : ''}`)].join('\n');
+  })();
+  text.catch(() => {});
+  try {
+    // handing the clipboard a promise keeps the tap's permission while the text is fetched (needed on iPhones)
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text.then((t) => new Blob([t || ' '], { type: 'text/plain' })) })]);
+    else await navigator.clipboard.writeText(await text);
+    const t = await text; toast(t ? `Copied ${count(t.split('\n').filter((l) => l.startsWith('[')).length, 'line', 'lines')} with times.` : 'Nothing has been said in this room yet.');
+  } catch {
+    let t = ''; try { t = await text; } catch (err) { return toast(err.message, 5000); }
+    if (!t) return toast('Nothing has been said in this room yet.');
+    $('#copy-text').value = t; $('#copy-dialog').showModal(); $('#copy-text').focus(); $('#copy-text').select();
   }
 }
 function pressView(kind) { S.viewKind = kind; for (const b of $$('#views [data-view]')) b.setAttribute('aria-pressed', b.dataset.view === kind); }
 
 function showPerson(id) {
-  const p = person(id); if (!p) return; if (S.me && id === S.me.id) return openMe();
+  if (S.me && id === S.me.id) return openMe(); const p = person(id); if (!p) return;
   const z = zoneOf(p.zone), speaking = (S.floors[p.zone] || {}).speaker === p.id, acts = $('#pc-acts'), c = zoneOf(p.charge), first = p.name.split(' ')[0];
   $('#pc-name').textContent = ''; $('#pc-name').append(flagImg(p.country, 'flag big') || '', ' ', p.name);
   $('#pc-country').textContent = countryName(p.country) || 'Not given'; $('#pc-lang').textContent = `${langEnglish(p.lang)}${langName(p.lang) !== langEnglish(p.lang) ? ' · ' + langName(p.lang) : ''}`; $('#pc-room').textContent = z ? z.name : '';
@@ -448,7 +500,7 @@ function showPerson(id) {
 function openMe() {
   if (!S.me) return;
   const c = zoneOf(S.me.charge);
-  $('#me-title').textContent = S.me.name; $('#me-sub').textContent = [ROLE_NAMES[S.me.role] + (c ? ` of ${c.name}` : ''), countryName(S.me.country)].filter(Boolean).join(' · ');
+  $('#me-title').textContent = S.me.name; $('#me-sub').textContent = [ROLE_NAMES[S.me.role] + (c ? ` of ${c.name}` : ''), countryName(S.me.country), S.me.until ? `session ends at ${timeOf(S.me.until)}` : ''].filter(Boolean).join(' · ');
   fillLanguageSelect($('#m-lang'), S.cfg, S.me.lang);
   $('#mf-charge').hidden = S.me.role !== 'guide'; fillRoomSelect($('#m-charge'), S.me.charge, 'No room');
   meAvatar = avatarPicker($('#m-avatar'), S.me.country, S.me.avatar === 'lang' ? (S.me.country ? 'flag' : AVATAR_COLORS[5]) : S.me.avatar);
@@ -461,7 +513,12 @@ function openMe() {
 function setupUi() {
   $('#talk').addEventListener('click', pressTalk);
   $('#say').addEventListener('submit', (e) => { e.preventDefault(); voice.unlock(); const t = $('#text').value.trim(); if (!t || !S.me || !mayTalk()) return; send({ type: 'say', text: t, kind: 'text' }); $('#text').value = ''; });
-  $('#open-rooms').addEventListener('click', () => { if (!S.me) return; renderRooms(); $('#rooms-dialog').showModal(); });
+  $('#open-rooms').addEventListener('click', () => { if (S.me) openRooms(); });
+  $('#rooms-close').addEventListener('click', closeRooms);
+  $('#rooms-fold').addEventListener('click', () => { const c = $('#rooms-card'), f = c.classList.toggle('folded'); $('#rooms-fold').textContent = f ? 'Show' : 'Hide'; $('#rooms-fold').setAttribute('aria-expanded', String(!f)); S.insets(); map.view(S.viewKind, S.me && S.me.zone); });
+  $('#zoom-in').addEventListener('click', () => map.zoom(0.72)); $('#zoom-out').addEventListener('click', () => map.zoom(1.38));
+  $('#copy-chat').addEventListener('click', copyChat);
+  renderRooms();
   $('#me-chip').addEventListener('click', openMe);
   $('#leave').addEventListener('click', () => { if (!S.me) return; if (confirm('Leave the venue?')) { stopTalking(); send({ type: 'leave' }); setTimeout(() => { if (S.me) backToWelcome(); }, 1500); } });
   $('#here-more').addEventListener('click', () => { $('#here').classList.toggle('open'); renderRoom(); });

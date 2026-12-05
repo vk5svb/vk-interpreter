@@ -1,20 +1,27 @@
 // Microphone in (speech to text) and translated voice out (text to speech), in the browser.
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-const isAndroid = /Android/i.test(navigator.userAgent);
+const UA = navigator.userAgent;
+export const isAndroid = /Android/i.test(UA);
+export const isIOS = /iPad|iPhone|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); // iPads say they are Macs
+const AudioCtx = window.AudioContext || window.webkitAudioContext;
 
 /**
  * Mic: turns speech into phrases.
  *  - "native": the browser's own recogniser (Chrome, Edge, Safari). Live partial words, no server cost.
- *  - "clips":  records short clips, cut at pauses, and sends each to the server recogniser (needs a Google key).
+ *  - "clips":  records short clips, cut at pauses, and sends each to the server recogniser (needs a Google or Gemini key).
+ *               Used where the browser has no recogniser (iPhone browsers other than Safari, Firefox, in-app browsers),
+ *               and as the way out when the browser's recogniser refuses the language or is switched off on the phone.
  */
 export class Mic {
   constructor({ onInterim, onFinal, onError, onLevel, upload }) { Object.assign(this, { onInterim, onFinal, onError, onLevel, upload }); this.active = false; this.mode = null; }
   static get hasNative() { return !!Recognition; }
-  static get canRecord() { return !!(navigator.mediaDevices && window.MediaRecorder); }
+  static get canRecord() { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && AudioCtx); }
+  /** Call from the tap on Speak: iPhones only let sound machinery start from a tap. */
+  static prime() { try { if (AudioCtx) { Mic.ctx ||= new AudioCtx(); if (Mic.ctx.state === 'suspended') Mic.ctx.resume().catch(() => {}); } } catch { /* ignore */ } }
 
   async start(locale, { preferClips = false, serverStt = false } = {}) {
     if (this.active) return;
-    this.locale = locale; this.active = true;
+    this.locale = locale; this.active = true; this.serverStt = serverStt;
     this.mode = (Recognition && !preferClips) ? 'native' : (serverStt && Mic.canRecord ? 'clips' : null);
     if (!this.mode) { this.active = false; throw new Error('This browser has no speech recognition. Use Chrome or Edge, or type your message.'); }
     if (this.mode === 'native') this.#native(); else await this.#clips();
@@ -23,10 +30,10 @@ export class Mic {
     if (!this.active) return; this.active = false;
     clearTimeout(this.retry); this.retry = null; clearInterval(this.watch);
     if (this.rec) { try { this.rec.stop(); } catch { /* ignore */ } }
-    if (this.stream) this.#endClips();
+    if (this.stream || this.tap) this.#endClips();
   }
   /** Makes sure the recogniser is really listening, for example when the page comes back to the front. */
-  wake() { if (this.active && this.mode === 'native' && !this.running) this.#again(0); }
+  wake() { if (!this.active) return; if (this.mode === 'native') { if (!this.running) this.#again(0); } else Mic.prime(); }
 
   // The browser's recogniser stops by itself after every pause, after about a minute, and on any network hiccup.
   // The microphone must stay on until the person turns it off, so each stop is followed by a fresh start.
@@ -42,7 +49,7 @@ export class Mic {
     if (old) { old.onstart = old.onresult = old.onerror = old.onend = null; try { old.abort(); } catch { /* ignore */ } }
     const rec = this.rec = new Recognition(); this.began = false; this.startAt = Date.now();
     rec.lang = this.locale; rec.interimResults = true; rec.maxAlternatives = 1;
-    rec.continuous = !isAndroid; // Android Chrome repeats results in continuous mode; one phrase per session is reliable there
+    rec.continuous = !isAndroid && !isIOS; // phones: one phrase per session. Android Chrome repeats results in continuous mode, and iPhones hold words back until the session ends
     rec.onstart = () => { if (this.rec === rec) { this.running = true; this.began = true; } };
     rec.onresult = (e) => {
       let interim = ''; this.fails = 0;
@@ -55,7 +62,10 @@ export class Mic {
     };
     rec.onerror = (e) => {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.#fatal('Microphone access was blocked. Allow the microphone for this site, then tap Speak again.'); }
+      // the browser's recogniser is switched off on this phone (on iPhones: Dictation is off) or does not know the language:
+      // carry on by recording clips for the server's recogniser, if there is one
+      if ((e.error === 'service-not-allowed' || e.error === 'language-not-supported') && this.serverStt && Mic.canRecord) this.#toClips();
+      else if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.#fatal(isIOS ? 'The microphone is blocked. On iPhone: Settings > Safari > Microphone > Allow, and Settings > General > Keyboard > Enable Dictation. Then tap Speak again.' : 'Microphone access was blocked. Allow the microphone for this site, then tap Speak again.'); }
       else if (e.error === 'language-not-supported') { this.#fatal('This browser cannot recognise speech in your language. Please type your message instead.'); }
       else if (e.error === 'audio-capture') { this.#fatal('No microphone was found.'); }
       else if (e.error === 'network' && ++this.fails === 3) this.onError('Speech recognition keeps losing its connection. Still trying; your microphone stays on.');
@@ -75,41 +85,58 @@ export class Mic {
   }
   #fatal(msg) { this.active = false; clearTimeout(this.retry); this.retry = null; clearInterval(this.watch); this.onError(msg, true); }
 
+  async #toClips() {
+    const rec = this.rec; this.rec = null; clearTimeout(this.retry); this.retry = null; clearInterval(this.watch);
+    if (rec) { rec.onstart = rec.onresult = rec.onerror = rec.onend = null; try { rec.abort(); } catch { /* ignore */ } }
+    this.mode = 'clips';
+    try { await this.#clips(); } catch (err) { this.active = false; this.onError(err.message, true); }
+  }
+
+  // Clips are plain WAV, made here from the microphone's samples: every browser can do that (iPhones cannot record
+  // the formats other phones do), and every recogniser accepts it.
   async #clips() {
     try { this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }
-    catch { this.active = false; throw new Error('Microphone access was blocked. Allow the microphone for this site, then tap Speak again.'); }
-    const mime = ['audio/webm;codecs=opus', 'audio/ogg;codecs=opus'].find((m) => MediaRecorder.isTypeSupported(m));
-    if (!mime) { this.#endClips(); this.active = false; throw new Error('This browser cannot record in a format the server understands. Use Chrome, Edge or Firefox.'); }
-    const ctx = this.ctx = new (window.AudioContext || window.webkitAudioContext)(), an = ctx.createAnalyser(); an.fftSize = 512;
-    ctx.createMediaStreamSource(this.stream).connect(an);
-    const buf = new Uint8Array(an.fftSize);
-    let rec, chunks, spoke = 0, quiet = 0, began = 0;
-    const begin = () => { chunks = []; spoke = 0; quiet = 0; began = performance.now(); rec = new MediaRecorder(this.stream, { mimeType: mime }); rec.ondataavailable = (e) => { if (e.data.size) chunks.push(e.data); }; rec.start(); };
-    const cut = (restart) => {
-      const mine = chunks, had = spoke > 300, r = rec;
-      r.onstop = async () => {
-        if (had && mine.length) { try { const text = await this.upload(new Blob(mine, { type: mime })); if (!text) this.onInterim(''); } catch (err) { this.onError(err.message); } }
-      };
-      r.stop(); if (restart) begin();
+    catch { this.active = false; throw new Error(isIOS ? 'The microphone is blocked. On iPhone: Settings > Safari > Microphone > Allow. Then tap Speak again.' : 'Microphone access was blocked. Allow the microphone for this site, then tap Speak again.'); }
+    Mic.prime(); const ctx = Mic.ctx;
+    if (!ctx) { this.#endClips(); this.active = false; throw new Error('This browser cannot record sound. Please type your message.'); }
+    const src = this.node = ctx.createMediaStreamSource(this.stream), tap = this.tap = ctx.createScriptProcessor(4096, 1, 1), mute = ctx.createGain();
+    mute.gain.value = 0; src.connect(tap); tap.connect(mute); mute.connect(ctx.destination); // must reach the output to run, silently
+    let chunks = [], spoke = 0, quiet = 0, length = 0;
+    const cut = async () => {
+      const mine = chunks, had = spoke > 300; chunks = []; spoke = 0; quiet = 0; length = 0;
+      if (!had || !mine.length) return;
+      try { const text = await this.upload(wavBlob(mine, ctx.sampleRate)); if (!text) this.onInterim(''); } catch (err) { this.onError(err.message); }
     };
-    this.cutClip = cut; begin();
-    let last = performance.now();
-    this.vad = setInterval(() => {
+    this.cutClip = cut;
+    tap.onaudioprocess = (e) => {
       if (!this.active) return;
-      an.getByteTimeDomainData(buf);
-      let sum = 0; for (const v of buf) sum += (v - 128) * (v - 128);
-      const level = Math.sqrt(sum / buf.length) / 128, now = performance.now(), dt = now - last; last = now;
+      const d = e.inputBuffer.getChannelData(0), ms = d.length / ctx.sampleRate * 1000;
+      let sum = 0; for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
+      const level = Math.sqrt(sum / d.length);
       if (this.onLevel) this.onLevel(level);
-      if (level > 0.035) { spoke += dt; quiet = 0; if (spoke > 300) this.onInterim('…'); } else quiet += dt;
-      if ((spoke > 300 && quiet > 750) || now - began > 20000) cut(true); // a pause after speech, or 20 s at most
-    }, 60);
+      if (level > 0.02) { spoke += ms; quiet = 0; if (spoke > 300) this.onInterim('…'); } else quiet += ms;
+      if (spoke > 0 || chunks.length < 3) { chunks.push(new Float32Array(d)); length += ms; } else { chunks.shift(); chunks.push(new Float32Array(d)); } // keep a moment of lead-in before speech
+      if ((spoke > 300 && quiet > 750) || length > 20000) cut(); // a pause after speech, or 20 s at most
+    };
   }
   #endClips() {
-    clearInterval(this.vad);
-    if (this.cutClip) { try { this.cutClip(false); } catch { /* ignore */ } this.cutClip = null; }
-    this.stream.getTracks().forEach((t) => t.stop()); this.stream = null;
-    if (this.ctx) { this.ctx.close().catch(() => {}); this.ctx = null; }
+    if (this.cutClip) { try { this.cutClip(); } catch { /* ignore */ } this.cutClip = null; }
+    if (this.tap) { this.tap.onaudioprocess = null; try { this.tap.disconnect(); this.node.disconnect(); } catch { /* ignore */ } this.tap = this.node = null; }
+    if (this.stream) { this.stream.getTracks().forEach((t) => t.stop()); this.stream = null; }
   }
+}
+/** Float samples -> a 16 kHz, 16-bit mono WAV file. */
+function wavBlob(chunks, rate) {
+  const total = chunks.reduce((n, c) => n + c.length, 0), all = new Float32Array(total); let o = 0; for (const c of chunks) { all.set(c, o); o += c.length; }
+  const step = Math.max(1, rate / 16000), n = Math.floor(total / step), buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf), outRate = Math.round(rate / step);
+  const str = (at, t) => { for (let i = 0; i < t.length; i++) v.setUint8(at + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, outRate, true); v.setUint32(28, outRate * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { // average each group of samples: a simple, good-enough way down to 16 kHz
+    const a = Math.floor(i * step), b = Math.min(total, Math.floor((i + 1) * step)); let sum = 0; for (let k = a; k < b; k++) sum += all[k];
+    const x = Math.max(-1, Math.min(1, sum / Math.max(1, b - a))); v.setInt16(44 + i * 2, x < 0 ? x * 0x8000 : x * 0x7fff, true);
+  }
+  return new Blob([buf], { type: 'audio/wav' });
 }
 
 /** Voice: plays translated speech one phrase after another. Server audio when available, else this device's own voice. */
@@ -120,10 +147,11 @@ export class Voice {
   }
   /** Call from a tap or click: browsers only allow sound after the person has interacted with the page. */
   unlock() {
-    if (this.unlocked) return; this.unlocked = true;
+    // iPhones forget the permission when the page has been in the background, so every tap renews it (when nothing is playing)
+    if (this.unlocked && (!isIOS || this.busy)) return; this.unlocked = true;
     this.audio.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
     this.audio.play().catch(() => {});
-    if (window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* ignore */ } }
+    if (window.speechSynthesis && !speechSynthesis.speaking) { try { speechSynthesis.resume(); const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch { /* ignore */ } }
   }
   deviceVoice(locale) {
     if (!window.speechSynthesis) return null;
@@ -170,6 +198,8 @@ export class Voice {
       const u = new SpeechSynthesisUtterance(item.text); u.voice = v; u.lang = v.lang; u.rate = rate;
       const t = setTimeout(() => { speechSynthesis.cancel(); res(); }, 30000);
       u.onend = () => { clearTimeout(t); res(); }; u.onerror = () => { clearTimeout(t); rej(new Error('speech failed')); };
+      this.utter = u; // kept so the browser does not discard it mid-sentence (Safari does)
+      try { speechSynthesis.resume(); } catch { /* ignore */ }
       speechSynthesis.speak(u);
     });
   }
