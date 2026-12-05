@@ -12,6 +12,12 @@ export const cfg = {
   geminiModel: e.GEMINI_MODEL || '',              // empty = newest fast model on the account
   sarvamTtsModel: e.SARVAM_TTS_MODEL || 'bulbul:v3',
   sarvamSpeaker: e.SARVAM_SPEAKER || '',
+  geminiTtsModel: e.GEMINI_TTS_MODEL || '',       // empty = newest Gemini speech model on the account
+  geminiVoice: e.GEMINI_VOICE || 'Kore',
+  geminiTts: (e.GEMINI_TTS || 'on') !== 'off',
+  delegatePass: e.DELEGATE_PASS || 'Jai Jinendra', // what delegates type to enter
+  guidePass: e.GUIDE_PASS || e.DELEGATE_PASS || 'Jai Jinendra', // what guides type to enter
+  visitorFreeEntries: num(e.VISITOR_FREE_ENTRIES, 3), // times a day a visitor may enter before a guide must let them in
   hostKey: e.HOST_KEY || e.ADMIN_KEY || '',       // organisers open the app with ?host=<this> for host tools
   googleTtsPrefer: (e.GOOGLE_TTS_PREFER || 'Wavenet,Neural2,Standard').split(',').map((s) => s.trim()).filter(Boolean),
   azureKey: e.AZURE_TRANSLATOR_KEY || '',
@@ -25,10 +31,12 @@ export const cfg = {
   mock: e.MOCK_TRANSLATE === '1',                 // offline test engine: "[kn] text"
   translateOrder: (e.TRANSLATE_ORDER || 'sarvam,google,gemini,azure,mymemory').split(',').map((s) => s.trim()).filter(Boolean),
 
+  dataDir: e.DATA_DIR === undefined ? 'data' : e.DATA_DIR, // where lasting state is kept; set DATA_DIR= (empty) to keep nothing
+  publicUrl: (e.PUBLIC_URL || '').replace(/\/+$/, ''),     // the address printed in QR codes; empty = the address the page was opened on
   maxPeople: num(e.MAX_PEOPLE, 300),
   maxText: num(e.MAX_TEXT, 600),                  // characters per spoken phrase or typed message
   roomCharBudget: num(e.DAILY_CHAR_BUDGET || e.ROOM_CHAR_BUDGET, 1000000), // translated characters per day before it falls back to originals
-  floorIdleMs: num(e.FLOOR_IDLE_MS, 25000),
+  floorIdleMs: num(e.FLOOR_IDLE_MS, 120000),       // only when others are waiting to speak: silence after which the microphone passes on. 0 = never
   roomTtlMs: num(e.ROOM_TTL_HOURS, 12) * 3600e3,
   providerTimeoutMs: num(e.PROVIDER_TIMEOUT_MS, 7000),
 };
