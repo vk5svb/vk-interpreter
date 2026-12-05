@@ -135,14 +135,6 @@ dialog .x { float: right; border: 0; background: var(--soft); width: 34px; heigh
 .err { color: var(--live); font-size: 13.5px; min-height: 20px; margin: 0 0 8px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 #test-result, #me-test-result { font-size: 13px; color: var(--muted); }
-#rooms-dialog { width: min(520px, calc(100vw - 20px)); }
-.roomlist { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 6px; }
-.roomlist li { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; align-items: center; padding: 9px 12px; border: 1px solid var(--line); border-radius: 10px; }
-.roomlist li.here { border-color: var(--accent); box-shadow: inset 4px 0 0 var(--accent); }
-.roomlist .name { font-weight: 600; }
-.roomlist .who { grid-column: 1; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
-.roomlist .go { grid-row: span 2; }
-#rooms-dialog h3 { font-size: 16px; margin: 14px 0 8px; color: var(--muted); font-family: var(--body); font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
 #person-card dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 12px 0; }
 #person-card dt { color: var(--muted); font-size: 13px; }
 #person-card dd { margin: 0; font-weight: 500; }
@@ -225,3 +217,59 @@ dialog .x { float: right; border: 0; background: var(--soft); width: 34px; heigh
 body.is-visitor #talk, body.is-visitor #say { display: none; }
 body.is-visitor #composer { grid-template-columns: 1fr; }
 @media (max-width: 860px) { #guide-bar { margin: 8px 12px 0; } #room-note { margin: 8px 12px 0; } }
+
+/* ------------------------------------------------------------------ rooms list: every room in walking order, with people and microphone */
+#views .sep { width: 1px; background: var(--line); margin: 4px 3px; }
+#zoom-in, #zoom-out { font-size: 20px !important; line-height: 1; padding: 4px 13px !important; font-weight: 600 !important; }
+#rooms-card { position: fixed; left: var(--gap); top: calc(var(--gap) + 64px); bottom: calc(var(--gap) + 58px); width: 268px; z-index: 9; display: flex; flex-direction: column; padding: 10px 8px 8px; }
+#rooms-card.folded { bottom: auto; }
+#rooms-card.folded > :not(header) { display: none; }
+#rooms-card header { display: flex; align-items: center; gap: 8px; padding: 0 6px; }
+#rooms-card h2 { font-family: var(--display); font-weight: 400; font-size: 18px; margin: 0; flex: 1; color: var(--ink); }
+#rooms-card h2 span { font-family: var(--body); font-size: 12.5px; }
+#rooms-card .x { display: none; position: static; }
+#rooms-card .sub { font-size: 12px; color: var(--muted); margin: 4px 6px 8px; }
+#rooms { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; display: grid; gap: 3px; align-content: start; -webkit-overflow-scrolling: touch; }
+.room-row { width: 100%; display: grid; grid-template-columns: 24px 1fr auto auto; gap: 2px 8px; align-items: center; text-align: left; border: 1px solid transparent; background: none; border-radius: 10px; padding: 6px 8px; font: inherit; color: var(--text); cursor: pointer; }
+.room-row:hover { background: var(--soft); }
+.room-row.here { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.room-row .num { grid-row: span 2; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.room-row .name { font-weight: 600; font-size: 14px; line-height: 1.2; }
+.room-row .info { grid-column: 2; font-size: 11.5px; color: var(--muted); line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-row .info:empty { display: none; }
+.room-row .cnt { grid-row: 1; grid-column: 4; font-size: 13px; font-weight: 700; min-width: 34px; text-align: right; color: var(--ink); white-space: nowrap; }
+.room-row .cnt.none { color: var(--muted); font-weight: 500; }
+.room-row .mic { grid-row: 1; grid-column: 3; }
+.mic { width: 20px; height: 20px; vertical-align: -5px; color: var(--ok); fill: currentColor; flex: none; }
+.mic .slash { display: none; stroke: var(--live); stroke-width: 2.6; stroke-linecap: round; }
+.mic.live { color: var(--live); animation: micpulse 1.2s ease-in-out infinite; }
+.mic.off { color: var(--muted); } .mic.off .slash { display: block; }
+@keyframes micpulse { 50% { opacity: 0.45; } }
+#rooms-card .legend { font-size: 11px; color: var(--muted); margin: 8px 6px 0; line-height: 1.9; }
+#rooms-card .legend .mic { width: 15px; height: 15px; vertical-align: -3px; margin-left: 6px; animation: none; }
+#rooms-card .legend .mic:first-child { margin-left: 0; }
+#next-room { white-space: nowrap; min-width: 0; max-width: min(300px, calc(100vw - 120px)); overflow: hidden; text-overflow: ellipsis; display: block; }
+#next-room[hidden] { display: none; }
+#open-rooms { display: none; }
+#copy-text { width: 100%; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--soft); color: var(--text); }
+#j-tip { background: var(--soft); border-radius: 10px; padding: 8px 12px; margin: 0 0 12px; }
+
+@media (max-width: 1180px) and (min-width: 861px) { #rooms-card { width: 232px; } }
+@media (max-width: 860px) {
+  /* on a phone the list is a sheet opened by the Rooms button */
+  #open-rooms { display: inline-flex; }
+  #rooms-card { display: none; inset: 0; width: auto; top: 0; bottom: 0; left: 0; z-index: 60; border-radius: 0; padding: calc(12px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)); }
+  #rooms-card.open { display: flex; }
+  #rooms-card .x { display: block; font-size: 26px; border: 0; background: none; color: var(--muted); padding: 0 8px; }
+  #rooms-fold { display: none; }
+  .room-row { padding: 10px 8px; } .room-row .name { font-size: 15.5px; } .room-row .info { font-size: 12.5px; }
+  #views button { padding: 5px 7px !important; }
+  #zoom-in, #zoom-out { padding: 2px 10px !important; }
+}
+/* phones: text fields at 16px so iPhones do not zoom the page when one is tapped; room for the home bar and the notch */
+@media (pointer: coarse) { input, select, textarea, .input { font-size: 16px !important; } }
+@supports (padding: env(safe-area-inset-bottom)) {
+  #composer { padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  @media (max-width: 860px) { #where { top: calc(var(--gap) + env(safe-area-inset-top)); } }
+}
+html { -webkit-text-size-adjust: 100%; } button, .btn { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
