@@ -6,6 +6,7 @@ export class Translator {
     this.providers = providers; this.cache = new Map(); this.cacheSize = cacheSize; this.inflight = new Map();
     this.log = log; this.health = new Map(providers.map((p) => [p.name, { fails: 0, until: 0, status: 'ready' }]));
     this.stats = { calls: 0, cached: 0, chars: 0, errors: 0 };
+    this.problems = []; // engines that have a key but could not be used, with the reason
   }
 
   /** Lets each engine load its own language list. An engine whose key is rejected is switched off, not retried per message. */
@@ -15,6 +16,7 @@ export class Translator {
       catch (err) {
         const fatal = /HTTP 40[0134]/.test(err.message);
         this.health.get(p.name).status = fatal ? `off: ${err.message}` : 'ready (language list not loaded)';
+        if (fatal) this.problems.push({ name: p.name, reason: err.message.replace(/key=[^&\s"]+/g, 'key=…').slice(0, 300) });
         this.log.warn(`[translate] ${p.name} ${fatal ? 'switched off' : 'language list unavailable'}: ${err.message}`);
       }
     }));
@@ -34,13 +36,48 @@ export class Translator {
     const hit = this.cache.get(key);
     if (hit) { this.stats.cached++; this.cache.delete(key); this.cache.set(key, hit); return hit; }
     if (this.inflight.has(key)) return this.inflight.get(key);
-    const job = this.#run(text, srcId, tgtId).then((r) => {
+    return this.#track(key, this.#run(text, srcId, tgtId));
+  }
+
+  #track(key, job) {
+    const tracked = job.then((r) => {
       this.cache.set(key, r);
       if (this.cache.size > this.cacheSize) this.cache.delete(this.cache.keys().next().value);
       return r;
     }).finally(() => this.inflight.delete(key));
-    this.inflight.set(key, job);
-    return job;
+    this.inflight.set(key, tracked);
+    return tracked;
+  }
+
+  /**
+   * One phrase into several languages. Returns a Map of language -> promise, so each language is delivered
+   * as soon as it is ready. Engines that can do many languages in one request (Gemini) get a single call.
+   */
+  translateMany(text, srcId, tgtIds) {
+    const out = new Map(), groups = new Map(), src = lang(srcId);
+    for (const t of new Set(tgtIds)) {
+      const key = `${srcId}|${t}|${text}`, tgt = lang(t);
+      if (t === srcId || this.cache.has(key) || this.inflight.has(key) || !src || !tgt) { out.set(t, this.translate(text, srcId, t)); continue; }
+      const first = this.chain(src, tgt)[0];
+      if (first && first.translateMany) { if (!groups.has(first)) groups.set(first, []); groups.get(first).push(t); } else out.set(t, this.translate(text, srcId, t));
+    }
+    for (const [p, list] of groups) {
+      if (list.length === 1) { out.set(list[0], this.translate(text, srcId, list[0])); continue; }
+      const h = this.health.get(p.name);
+      this.stats.calls++; this.stats.chars += text.length * list.length;
+      const batch = p.translateMany(text, src, list.map(lang)).then((res) => { h.fails = 0; return res || {}; }, (err) => {
+        this.stats.errors++; h.fails++; if (h.fails >= 3) { h.until = Date.now() + 60000; h.fails = 0; }
+        this.log.warn(`[translate] ${p.name} ${srcId}→${list.join(',')} failed: ${err.message}`); return {};
+      });
+      for (const t of list) {
+        // a language missing from the batch reply is retried on its own, through the usual chain of engines
+        out.set(t, this.#track(`${srcId}|${t}|${text}`, batch.then((res) => {
+          const v = res[t]; if (typeof v === 'string' && v.trim()) return { text: v.trim(), provider: p.name };
+          return this.#run(text, srcId, t);
+        })));
+      }
+    }
+    return out;
   }
 
   async #run(text, srcId, tgtId) {
@@ -66,5 +103,5 @@ export class Translator {
     throw last;
   }
 
-  status() { return this.providers.map((p) => ({ name: p.name, status: this.health.get(p.name).status })); }
+  status() { return this.providers.map((p) => ({ name: p.name, status: this.health.get(p.name).status, model: p.model || undefined })); }
 }

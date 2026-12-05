@@ -1,36 +1,42 @@
-// Sabha Interpreter server: serves the web app, the small REST API and the live WebSocket for rooms.
+// Sabha Interpreter server: serves the web app, a small REST API and the live connection for the venue.
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer } from 'ws';
 import { cfg } from './config.js';
-import { LANGUAGES, REGIONS, addExtraLanguage, speechLocale } from './languages.js';
+import { LANGUAGES, REGIONS, addExtraLanguage, speechLocale, isLang, lang } from './languages.js';
 import { Translator } from './translate.js';
 import { Speech } from './speech.js';
 import { Hub } from './rooms.js';
 import { googleTranslate, googleTts, googleStt } from './providers/google.js';
+import { geminiTranslate } from './providers/gemini.js';
 import { azureTranslate, azureTts } from './providers/azure.js';
-import { sarvamTranslate } from './providers/sarvam.js';
+import { sarvamTranslate, sarvamTts } from './providers/sarvam.js';
 import { mymemoryTranslate } from './providers/mymemory.js';
 import { mockTranslate } from './providers/mock.js';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'public');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json' };
+const SAMPLE = 'Welcome. This is how other people will sound to you.';
 
 // ---------------------------------------------------------------- engines
 function buildEngines() {
   const t = cfg.providerTimeoutMs, made = {
     sarvam: cfg.sarvamKey && sarvamTranslate({ key: cfg.sarvamKey, model: cfg.sarvamModel, timeout: t }),
     google: cfg.googleKey && googleTranslate({ key: cfg.googleKey, timeout: t }),
+    gemini: cfg.geminiKey && geminiTranslate({ key: cfg.geminiKey, model: cfg.geminiModel, timeout: Math.max(t, 10000) }),
     azure: cfg.azureKey && azureTranslate({ key: cfg.azureKey, region: cfg.azureRegion, timeout: t }),
   };
   let list = cfg.translateOrder.map((n) => made[n]).filter(Boolean);
   if (cfg.mock) list = [mockTranslate()];
   else if (cfg.freeFallback && (!list.length || cfg.translateOrder.includes('mymemory'))) list.push(mymemoryTranslate({ email: cfg.mymemoryEmail, timeout: t }));
   const tts = [];
-  if (cfg.googleKey && !cfg.mock) tts.push(googleTts({ key: cfg.googleKey, timeout: t, prefer: cfg.googleTtsPrefer }));
-  if (cfg.azureSpeechKey && cfg.azureSpeechRegion && !cfg.mock) tts.push(azureTts({ key: cfg.azureSpeechKey, region: cfg.azureSpeechRegion, timeout: t }));
+  if (!cfg.mock) {
+    if (cfg.googleKey) tts.push(googleTts({ key: cfg.googleKey, timeout: t, prefer: cfg.googleTtsPrefer }));
+    if (cfg.sarvamKey) tts.push(sarvamTts({ key: cfg.sarvamKey, model: cfg.sarvamTtsModel, speaker: cfg.sarvamSpeaker, timeout: t }));
+    if (cfg.azureSpeechKey && cfg.azureSpeechRegion) tts.push(azureTts({ key: cfg.azureSpeechKey, region: cfg.azureSpeechRegion, timeout: t }));
+  }
   const stt = cfg.googleKey && !cfg.mock ? googleStt({ key: cfg.googleKey, timeout: t }) : null;
   return { translator: new Translator(list), speech: new Speech({ tts, stt }) };
 }
@@ -43,12 +49,25 @@ function loadVenues() {
     try {
       const v = JSON.parse(fs.readFileSync(file, 'utf8')); v.id = id;
       if (!Array.isArray(v.zones) || !v.zones.length) throw new Error('needs at least one zone');
-      v.zones.sort((a, b) => (b.id === v.start) - (a.id === v.start));
       if (!v.zones.some((z) => z.id === v.start)) v.start = v.zones[0].id;
       venues.set(id, v);
     } catch (err) { console.warn(`[venue] ${id} skipped: ${err.message}`); }
   }
   return venues;
+}
+
+/** Plain-language reason and fix for an engine that has a key but cannot be used. */
+function explain(kind, name, reason) {
+  const denied = /HTTP 403|PERMISSION_DENIED|disabled|has not been used|blocked/i.test(reason), badKey = /API key not valid|HTTP 401|invalid.*key|API_KEY_INVALID/i.test(reason);
+  const api = { 'translate:google': 'Cloud Translation API', 'voice:google': 'Cloud Text-to-Speech API' }[`${kind}:${name}`];
+  let fix = 'Check the key and try again.';
+  if (name === 'google' && badKey) fix = 'Google does not accept this key. Copy it again from Google Cloud Console > APIs & Services > Credentials.';
+  else if (name === 'google' && denied) fix = `Google accepts the key but not for this service. In Google Cloud Console, open APIs & Services > Library, enable "${api}" for the key's project, and check that the key is not restricted to other APIs. Billing must be switched on for the project.`;
+  else if (name === 'gemini') fix = 'Gemini does not accept this key. Create a key at aistudio.google.com (Get API key) and set it as GEMINI_API_KEY.';
+  else if (name === 'sarvam') fix = 'Sarvam does not accept this key. Check SARVAM_API_KEY in the Sarvam dashboard.';
+  else if (name === 'azure') fix = 'Azure does not accept this key or region. Check the key and that the region matches the resource (for example centralindia).';
+  const label = { google: kind === 'voice' ? 'Google Cloud voices' : 'Google Cloud Translation', gemini: 'Google Gemini', sarvam: kind === 'voice' ? 'Sarvam voices' : 'Sarvam', azure: kind === 'voice' ? 'Azure voices' : 'Azure Translator' }[name] || name;
+  return { kind, name, label, reason, fix };
 }
 
 // ---------------------------------------------------------------- http helpers
@@ -76,54 +95,75 @@ function serveStatic(req, res, pathname) {
 }
 
 // ---------------------------------------------------------------- app
-export async function createApp({ engines = buildEngines(), venues = loadVenues(), log = console } = {}) {
+export async function createApp({ engines = buildEngines(), venues = loadVenues(), log = console, borrowedGeminiKey = !process.env.GEMINI_API_KEY } = {}) {
   const { translator, speech } = engines;
   await Promise.all([
     translator.init((name, result) => { if (name === 'google' && Array.isArray(result)) for (const l of result) addExtraLanguage(l.language, l.name); }),
     speech.init(),
   ]);
   const hub = new Hub({ translator, speech, venues, cfg, log });
-  const created = new Map(); // ip -> timestamps, to slow down room creation abuse
+  for (const v of venues.values()) hub.space(v.id); // every venue is open from the start
+  const samples = new Map(); // language -> promise of sample audio
 
+  function problems() {
+    const live = new Set(translator.providers.map((p) => p.name));
+    let list = translator.problems.map((p) => explain('translate', p.name, p.reason));
+    // GOOGLE_API_KEY is tried both as a Cloud key and as a Gemini key. If one of the two works, the other is not a fault.
+    if (borrowedGeminiKey && (live.has('google') || live.has('gemini'))) list = list.filter((p) => p.name !== 'google' && p.name !== 'gemini');
+    else if (borrowedGeminiKey) list = list.filter((p) => p.name !== 'gemini');
+    list.push(...speech.problems.map((p) => explain('voice', p.name, p.reason)));
+    const real = translator.providers.filter((p) => p.name !== 'mymemory' && p.name !== 'mock');
+    if (!real.length && !cfg.mock) list.unshift({ kind: 'translate', name: 'none', label: 'No working translation engine', reason: 'Only the small keyless test service is available. It has a tiny daily allowance and weak quality, so most lines will not be translated.', fix: 'Add a working key: GEMINI_API_KEY (simplest), or GOOGLE_API_KEY with Cloud Translation enabled, or SARVAM_API_KEY for Indian languages.' });
+    if (!speech.tts.length && !cfg.mock) list.push({ kind: 'voice', name: 'none', label: 'No server voices', reason: 'Translated speech can only use the voices built into each person\'s device. Many devices have no voice for Kannada, Thai and other languages, so those people will read but not hear.', fix: 'Enable "Cloud Text-to-Speech API" for the Google key, or add SARVAM_API_KEY (Indian languages) or AZURE_SPEECH_KEY.' });
+    return list;
+  }
   const config = () => ({
     app: cfg.appName,
-    needsAdminKey: !!cfg.adminKey,
     engines: { translate: translator.status(), voices: speech.tts.map((p) => p.name), serverStt: speech.canRecognize, test: cfg.mock },
-    limits: { maxText: cfg.maxText, maxPeople: cfg.maxPeople },
+    ok: { translate: cfg.mock || translator.providers.some((p) => p.name !== 'mymemory'), voices: speech.tts.length > 0 },
+    limits: { maxText: cfg.maxText },
     regions: [...REGIONS, 'More languages'],
     languages: LANGUAGES.filter((l) => !l.extra || translator.providers.some((p) => p.supports(l)))
-      .map((l) => ({ id: l.id, name: l.name, native: l.native, region: l.region, speech: l.speech, locales: l.locales, rtl: l.rtl ? 1 : undefined, voice: speech.hasVoice(l.id) ? 1 : undefined, text: translator.providers.some((p) => p.supports(l)) ? 1 : undefined })),
+      .map((l) => ({ id: l.id, name: l.name, native: l.native, region: l.region, speech: l.speech, locales: l.locales, rtl: l.rtl ? 1 : undefined, voice: speech.hasVoice(l.id) ? 1 : undefined })),
     venues: [...venues.values()].map((v) => ({ id: v.id, name: v.name })),
+    defaultVenue: (venues.get(cfg.defaultVenue) || [...venues.values()][0] || {}).id,
   });
+  const sampleText = async (lg) => (lg === 'en' ? SAMPLE : (await translator.translate(SAMPLE, 'en', lg)).text);
 
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x'), p = url.pathname, seg = p.split('/').filter(Boolean);
-      if (p === '/healthz') return json(res, 200, { ok: true, rooms: hub.rooms.size });
+      if (p === '/healthz') return json(res, 200, { ok: true, people: [...hub.rooms.values()].reduce((n, r) => n + r.online().length, 0) });
       if (p === '/api/config' && req.method === 'GET') return json(res, 200, config());
 
-      if (p === '/api/rooms' && req.method === 'POST') {
-        const body = JSON.parse((await readBody(req, 4096)).toString() || '{}');
-        if (cfg.adminKey && body.adminKey !== cfg.adminKey) return json(res, 403, { error: 'A valid organiser key is needed to create a session.' });
-        const ip = (req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim(), now = Date.now();
-        const mine = (created.get(ip) || []).filter((t) => now - t < 3600e3);
-        if (mine.length >= 20) return json(res, 429, { error: 'Too many sessions created from this network. Try again later.' });
-        mine.push(now); created.set(ip, mine);
-        const room = hub.createRoom(body);
-        return json(res, 200, { code: room.code, modKey: room.modKey, name: room.name });
+      // setup check for the organiser: what is working, what is not and how to fix it, with live test translations
+      if (p === '/api/check' && req.method === 'POST') {
+        const body = JSON.parse((await readBody(req, 2048)).toString() || '{}');
+        if (cfg.hostKey && body.key !== cfg.hostKey) return json(res, 403, { error: 'Enter the host key to run the setup check.' });
+        const cases = [['en', 'hi', 'Welcome. Please take your seat.'], ['hi', 'kn', 'नमस्ते, आप कैसे हैं?'], ['kn', 'ta', 'ನಿಮ್ಮನ್ನು ಭೇಟಿಯಾಗಿ ಸಂತೋಷವಾಯಿತು.'], ['en', 'th', 'Thank you for coming.'], ['ja', 'en', 'お会いできて光栄です。']];
+        const tests = await Promise.all(cases.map(async ([from, to, text]) => {
+          const t0 = Date.now();
+          try { const r = await translator.translate(text, from, to); return { from, to, text, out: r.text, engine: r.provider, ms: Date.now() - t0 }; }
+          catch (err) { return { from, to, text, error: err.message.slice(0, 200), ms: Date.now() - t0 }; }
+        }));
+        const voices = ['en', 'hi', 'kn', 'ta', 'te', 'bn', 'th', 'ja', 'zh-CN', 'ar', 'sw', 'ne', 'si'].map((id) => { const v = speech.voiceFor(id); return { id, name: lang(id).name, engine: v ? v.provider.name : null }; });
+        return json(res, 200, { ...config(), problems: problems(), tests, voices });
       }
-      if (seg[0] === 'api' && seg[1] === 'rooms' && seg[2]) {
-        const room = hub.get(seg[2]);
-        if (!room) return json(res, 404, { error: 'No session with this code. Check the code, or ask the organiser for a new link.' });
-        if (seg.length === 3 && req.method === 'GET') return json(res, 200, { code: room.code, name: room.name, venue: room.venue.id, mode: room.mode, access: room.access, people: room.online().length });
-        if (seg[3] === 'transcript' && req.method === 'GET') {
-          if (url.searchParams.get('key') !== room.modKey) return json(res, 403, { error: 'Only the moderator can download the record.' });
-          if (url.searchParams.get('format') === 'json') return json(res, 200, room.transcript());
-          res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="transcript-${room.code}.csv"`, 'Cache-Control': 'no-store' });
-          return res.end(room.transcriptCsv());
+      // sample sentence in a language, for the "Test sound" button
+      if (seg[0] === 'api' && seg[1] === 'sample' && isLang(seg[2]) && req.method === 'GET') {
+        const lg = seg[2];
+        if (seg[3] === 'audio') {
+          if (!speech.hasVoice(lg)) return json(res, 404, { error: 'No server voice for this language.' });
+          if (!samples.has(lg)) { const job = sampleText(lg).then((t) => speech.synthesize(t, lg)); samples.set(lg, job); job.catch(() => samples.delete(lg)); }
+          const audio = await samples.get(lg);
+          res.writeHead(200, { 'Content-Type': 'audio/mpeg', 'Content-Length': audio.length, 'Cache-Control': 'public, max-age=3600' });
+          return res.end(audio);
         }
+        let text = SAMPLE, translated = lg === 'en';
+        try { text = await sampleText(lg); translated = true; } catch { /* the caller is told the translation is missing */ }
+        return json(res, 200, { lang: lg, text, translated, audio: speech.hasVoice(lg) });
       }
-      // translated voice for one phrase in one language: /api/tts/CODE/UTTERANCE/LANG
+      // translated voice for one phrase in one language: /api/tts/SPACE/PHRASE/LANG
       if (seg[0] === 'api' && seg[1] === 'tts' && seg.length === 5 && req.method === 'GET') {
         const room = hub.get(seg[2]), job = room && room.audioFor(seg[3], seg[4]);
         if (!job) return json(res, 404, { error: 'No audio for this phrase.' });
@@ -134,16 +174,23 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
       // fallback microphone path: a short recorded clip is recognised on the server, then treated as speech
       if (seg[0] === 'api' && seg[1] === 'stt' && seg[2] && req.method === 'POST') {
         const room = hub.get(seg[2]), who = room && room.people.get(url.searchParams.get('pid'));
-        if (!who || who.token !== url.searchParams.get('token')) return json(res, 403, { error: 'Join the session first.' });
+        if (!who || who.token !== url.searchParams.get('token')) return json(res, 403, { error: 'Enter the venue first.' });
         if (!speech.canRecognize) return json(res, 501, { error: 'Server speech recognition is not set up. Use Chrome or Edge, or type your message.' });
-        if (!room.holds(who) && Date.now() > who.graceUntil) return json(res, 409, { error: 'You do not have the floor.' });
+        if (!room.holds(who) && Date.now() > who.graceUntil) return json(res, 409, { error: 'Your microphone is off.' });
         const audio = await readBody(req, 6 * 1024 * 1024);
         const text = await speech.recognize(audio, req.headers['content-type'] || '', who.speak, speechLocale(who.speak, who.country));
         if (text) room.say(who, text, 'voice');
         return json(res, 200, { text });
       }
+      if (seg[0] === 'api' && seg[1] === 'transcript' && seg[2] && req.method === 'GET') {
+        const room = hub.get(seg[2]);
+        if (!room || !cfg.hostKey || url.searchParams.get('key') !== cfg.hostKey) return json(res, 403, { error: 'Only a host can download the record.' });
+        if (url.searchParams.get('format') === 'json') return json(res, 200, room.transcript());
+        res.writeHead(200, { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="record-${room.code}.csv"`, 'Cache-Control': 'no-store' });
+        return res.end(room.transcriptCsv());
+      }
       if (seg[0] === 'api') return json(res, 404, { error: 'Not found' });
-      if (seg[0] === 'r' && seg[1]) { res.writeHead(302, { Location: `/room.html?code=${encodeURIComponent(seg[1].toUpperCase())}` }); return res.end(); }
+      if (seg[0] === 'r' || p === '/room.html') { res.writeHead(302, { Location: '/' }); return res.end(); } // links from the first version
       if (req.method !== 'GET' && req.method !== 'HEAD') { res.writeHead(405); return res.end(); }
       return serveStatic(req, res, p);
     } catch (err) {
@@ -158,12 +205,12 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname !== '/ws') return socket.destroy();
-    wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws, url.searchParams.get('code')));
+    wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws, url.searchParams.get('venue'), url.searchParams.get('space')));
   });
-  function onSocket(ws, code) {
-    const room = hub.get(code); let me = null;
+  function onSocket(ws, venueId, spaceName) {
+    const room = hub.space(venueId, spaceName || 'main'); let me = null;
     ws.alive = true; ws.on('pong', () => { ws.alive = true; });
-    if (!room) { ws.send(JSON.stringify({ type: 'ended', msg: 'This session no longer exists. Ask the organiser for a new link.' })); return ws.close(4004, 'no room'); }
+    if (!room) { ws.send(JSON.stringify({ type: 'ended', msg: 'This venue is not available right now.' })); return ws.close(4004, 'no venue'); }
     ws.on('message', (data) => {
       let m; try { m = JSON.parse(data.toString()); } catch { return; }
       if (!m || typeof m !== 'object') return;
@@ -181,26 +228,28 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
         case 'floor': if (m.action === 'request') room.requestFloor(me); else room.releaseFloor(me); break;
         case 'move': room.move(me, m.zone); break;
         case 'prefs': room.prefs(me, m); break;
-        case 'mod': room.moderate(me, m); break;
+        case 'host': room.host(me, m); break;
         default: break;
       }
     });
     ws.on('close', () => { if (me) room.disconnect(me, ws); });
     ws.on('error', () => { /* close follows */ });
   }
-  // drop dead connections so seats and the floor are freed
+  // drop dead connections so seats and microphones are freed
   const beat = setInterval(() => { for (const ws of wss.clients) { if (!ws.alive) { ws.terminate(); continue; } ws.alive = false; try { ws.ping(); } catch { /* ignore */ } } }, 25000);
   beat.unref?.();
   server.on('close', () => { clearInterval(beat); hub.close(); });
-  return { server, hub, wss, translator, speech };
+  return { server, hub, wss, translator, speech, problems };
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { server, translator, speech } = await createApp();
+  const { server, translator, speech, problems } = await createApp();
   server.listen(cfg.port, () => {
     console.log(`${cfg.appName} is running on port ${cfg.port}`);
-    console.log(`  translation: ${translator.status().map((s) => s.name).join(', ') || 'none (add GOOGLE_API_KEY)'}`);
-    console.log(`  server voices: ${speech.tts.map((p) => p.name).join(', ') || 'none (browser voices are used)'}`);
+    console.log(`  translation: ${translator.status().map((s) => s.name + (s.model ? ` (${s.model})` : '')).join(', ') || 'none'}`);
+    console.log(`  server voices: ${speech.tts.map((p) => p.name).join(', ') || 'none (each device uses its own voice)'}`);
+    for (const p of problems()) console.log(`  PROBLEM ${p.label}: ${p.reason}\n    FIX: ${p.fix}`);
     if (cfg.mock) console.log('  TEST MODE: translations are fake ("[kn] text"). Unset MOCK_TRANSLATE for real use.');
+    console.log('  Setup check: open /setup.html');
   });
 }

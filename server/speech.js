@@ -2,13 +2,13 @@
 import { lang } from './languages.js';
 
 export class Speech {
-  constructor({ tts = [], stt = null, log = console } = {}) { this.tts = tts; this.stt = stt; this.log = log; this.voices = new Map(); this.stats = { ttsCalls: 0, ttsChars: 0, sttCalls: 0 }; }
+  constructor({ tts = [], stt = null, log = console } = {}) { this.tts = tts; this.stt = stt; this.log = log; this.voices = new Map(); this.stats = { ttsCalls: 0, ttsChars: 0, sttCalls: 0 }; this.problems = []; }
 
   async init() {
     const ok = [];
     for (const p of this.tts) {
       try { const n = await p.init(); this.log.info(`[speech] ${p.name} voices: ${n}`); ok.push(p); }
-      catch (err) { this.log.warn(`[speech] ${p.name} voices switched off: ${err.message}`); }
+      catch (err) { this.problems.push({ name: p.name, reason: err.message.replace(/key=[^&\s"]+/g, 'key=…').slice(0, 300) }); this.log.warn(`[speech] ${p.name} voices switched off: ${err.message}`); }
     }
     this.tts = ok;
   }
