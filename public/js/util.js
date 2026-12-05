@@ -48,6 +48,24 @@ export function guessCountry() {
   return '';
 }
 
+/** Small flag picture for a country (bundled, so it also shows on Windows, which has no flag emoji). */
+export const flagUrl = (cc) => (/^[A-Za-z]{2}$/.test(cc || '') ? `flags/${cc.toLowerCase()}.png` : null);
+export function flagImg(cc, cls = 'flag') {
+  const url = flagUrl(cc); if (!url) return null;
+  const img = el('img', { class: cls, src: url, alt: cc, title: countryName(cc), width: 20, height: 15, loading: 'lazy' });
+  img.addEventListener('error', () => img.replaceWith(el('span', { class: 'cc' }, cc)));
+  return img;
+}
+/** Colours a person can pick for their figure instead of their flag. */
+export const AVATAR_COLORS = ['#c62f3d', '#e8891a', '#d4a514', '#1f8a54', '#12827c', '#2f6fd0', '#6a45c9', '#c2408f'];
+export const ROLE_NAMES = { guide: 'Guide', delegate: 'Delegate', visitor: 'Visitor', host: 'Organiser' };
+/** A steady id for this browser, so a visitor's free entries can be counted without an account. */
+export function deviceId() {
+  let id = store.get('si:device');
+  if (!id) { id = (crypto.randomUUID ? crypto.randomUUID() : String(Math.random()).slice(2) + Date.now()); store.set('si:device', id); }
+  return id;
+}
+
 // ---------------------------------------------------------------- languages
 /** A steady colour per language, used for seats on the map and the edge of transcript lines. */
 export function langColor(id) {

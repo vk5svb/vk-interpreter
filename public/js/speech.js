@@ -21,32 +21,59 @@ export class Mic {
   }
   stop() {
     if (!this.active) return; this.active = false;
+    clearTimeout(this.retry); this.retry = null; clearInterval(this.watch);
     if (this.rec) { try { this.rec.stop(); } catch { /* ignore */ } }
     if (this.stream) this.#endClips();
   }
+  /** Makes sure the recogniser is really listening, for example when the page comes back to the front. */
+  wake() { if (this.active && this.mode === 'native' && !this.running) this.#again(0); }
 
+  // The browser's recogniser stops by itself after every pause, after about a minute, and on any network hiccup.
+  // The microphone must stay on until the person turns it off, so each stop is followed by a fresh start.
   #native() {
-    const rec = this.rec = new Recognition();
+    this.fails = 0; this.running = false; this.unsaid = ''; clearTimeout(this.retry); this.retry = null;
+    this.#listen(true);
+    clearInterval(this.watch);
+    // in case a stop went unreported, or a start never took hold
+    this.watch = setInterval(() => { if (this.active && !this.retry && (!this.running || (!this.began && Date.now() - this.startAt > 6000))) { this.running = false; this.#again(0); } }, 3000);
+  }
+  #listen(first = false) {
+    const old = this.rec; // never two recognisers at once: the earlier one is let go first
+    if (old) { old.onstart = old.onresult = old.onerror = old.onend = null; try { old.abort(); } catch { /* ignore */ } }
+    const rec = this.rec = new Recognition(); this.began = false; this.startAt = Date.now();
     rec.lang = this.locale; rec.interimResults = true; rec.maxAlternatives = 1;
     rec.continuous = !isAndroid; // Android Chrome repeats results in continuous mode; one phrase per session is reliable there
+    rec.onstart = () => { if (this.rec === rec) { this.running = true; this.began = true; } };
     rec.onresult = (e) => {
-      let interim = '';
+      let interim = ''; this.fails = 0;
       for (let i = e.resultIndex; i < e.results.length; i++) {
         const r = e.results[i], text = r[0].transcript.trim();
         if (r.isFinal) { if (text) this.onFinal(text); } else interim += (interim ? ' ' : '') + text;
       }
+      this.unsaid = interim;
       if (interim) { this.onInterim(interim); if (interim.length > 240) { try { rec.stop(); } catch { /* ignore */ } } } // very long run without a pause: cut so listeners are not left waiting
     };
     rec.onerror = (e) => {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
-      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.active = false; this.onError('Microphone access was blocked. Allow the microphone for this site, then tap Speak again.', true); }
-      else if (e.error === 'language-not-supported') { this.active = false; this.onError('This browser cannot recognise speech in your language. Please type your message instead.', true); }
-      else if (e.error === 'audio-capture') { this.active = false; this.onError('No microphone was found.', true); }
-      else if (e.error === 'network') this.onError('Speech recognition lost its connection. Retrying.');
+      if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { this.#fatal('Microphone access was blocked. Allow the microphone for this site, then tap Speak again.'); }
+      else if (e.error === 'language-not-supported') { this.#fatal('This browser cannot recognise speech in your language. Please type your message instead.'); }
+      else if (e.error === 'audio-capture') { this.#fatal('No microphone was found.'); }
+      else if (e.error === 'network' && ++this.fails === 3) this.onError('Speech recognition keeps losing its connection. Still trying; your microphone stays on.');
     };
-    rec.onend = () => { if (this.active && this.rec === rec) setTimeout(() => { if (this.active) { try { rec.start(); } catch { /* already started */ } } }, 120); };
-    try { rec.start(); } catch (err) { this.active = false; throw err; }
+    rec.onend = () => {
+      if (this.rec !== rec) return;
+      this.running = false;
+      // words heard but not yet confirmed when the recogniser stopped are sent, not lost
+      if (this.unsaid) { const t = this.unsaid; this.unsaid = ''; this.onFinal(t); }
+      if (this.active) this.#again(this.fails ? Math.min(2500, 300 * this.fails) : 120);
+    };
+    try { rec.start(); this.running = true; } catch (err) { this.running = false; if (first) { this.active = false; throw err; } this.fails++; this.#again(Math.min(2500, 300 * this.fails)); }
   }
+  #again(delay) {
+    clearTimeout(this.retry);
+    this.retry = setTimeout(() => { this.retry = null; if (this.active && !this.running) this.#listen(); }, delay);
+  }
+  #fatal(msg) { this.active = false; clearTimeout(this.retry); this.retry = null; clearInterval(this.watch); this.onError(msg, true); }
 
   async #clips() {
     try { this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, channelCount: 1 } }); }

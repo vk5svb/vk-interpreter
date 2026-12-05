@@ -1,6 +1,6 @@
 // The venue map: the 3D layout with every delegate standing in the room they are in, each room clickable,
 // a name tag on everyone in your room, and the speaker's words above them. Falls back to a flat plan without WebGL.
-import { langColor, firstName } from './util.js';
+import { langColor, firstName, flagUrl } from './util.js';
 const T = window.THREE;
 const FLOOR = 0.2, SIZE = 1.5; // delegates are drawn 1.5x life size so they read on a large floor
 const FONT = "'IBM Plex Sans', 'Noto Sans', 'Nirmala UI', 'Segoe UI', sans-serif";
@@ -93,7 +93,27 @@ export function createMap(canvas, venue, base, handlers = {}) {
 
   // ------------------------------------------------------------ delegates
   const bodyGeo = new T.CylinderGeometry(0.2, 0.3, 1.05, 14), headGeo = new T.SphereGeometry(0.27, 16, 12);
-  const mats = new Map(), matFor = (langId) => { if (!mats.has(langId)) mats.set(langId, new T.MeshStandardMaterial({ color: lin(langColor(langId)), roughness: 0.6 })); return mats.get(langId); };
+  const mats = new Map(), solid = (css) => { if (!mats.has(css)) mats.set(css, new T.MeshStandardMaterial({ color: lin(css), roughness: 0.6 })); return mats.get(css); };
+  const loader = new T.TextureLoader(), flagMats = new Map(), flagPics = new Map(), HEAD = '#f1e4cf';
+  /** Body material for a person: their country's flag wrapped around the figure, a colour they chose, or their language's colour. */
+  function bodyMat(d) {
+    if (d.avatar && d.avatar[0] === '#') return solid(d.avatar);
+    const url = d.avatar === 'flag' && flagUrl(d.country);
+    if (!url) return solid(langColor(d.lang));
+    if (!flagMats.has(url)) {
+      const m = new T.MeshStandardMaterial({ color: lin(langColor(d.lang)), roughness: 0.6 }); flagMats.set(url, m); // language colour until the flag has loaded, and if it fails
+      loader.load(url, (tex) => { tex.encoding = T.sRGBEncoding; tex.wrapS = T.RepeatWrapping; tex.repeat.set(2, 1); m.map = tex; m.color.set(0xffffff); m.needsUpdate = true; touch(); });
+    }
+    return flagMats.get(url);
+  }
+  const headMat = (d) => (d.avatar === 'flag' && flagUrl(d.country) ? solid(HEAD) : bodyMat(d));
+  /** Flag picture for the name tag; redraw() runs once it has loaded. */
+  function flagPic(cc, redraw) {
+    const url = flagUrl(cc); if (!url) return null;
+    if (!flagPics.has(url)) { const img = new Image(); img.onload = () => { img.ready = true; (img.waiting || []).forEach((f) => f()); img.waiting = null; touch(); }; img.waiting = []; img.src = url; flagPics.set(url, img); }
+    const img = flagPics.get(url); if (!img.ready && img.waiting) img.waiting.push(redraw);
+    return img.ready ? img : null;
+  }
   const people = new Map(); // id -> {group, body, head, tag, data}
   const meRing = new T.Mesh(new T.RingGeometry(0.62, 0.86, 36), new T.MeshBasicMaterial({ color: lin(accent), side: T.DoubleSide, transparent: true, opacity: 0.95, depthTest: false })); meRing.rotation.x = -Math.PI / 2; meRing.visible = false; meRing.renderOrder = 5; scene.add(meRing);
   const pulse = new T.Mesh(new T.RingGeometry(0.7, 0.95, 40), new T.MeshBasicMaterial({ color: lin('#c62f3d'), side: T.DoubleSide, transparent: true, depthTest: false })); pulse.rotation.x = -Math.PI / 2; pulse.visible = false; pulse.renderOrder = 6; scene.add(pulse);
@@ -113,17 +133,22 @@ export function createMap(canvas, venue, base, handlers = {}) {
   let bubbleFor = null, bubbleTimer = null, speakers = new Set(), meId = null, myZone = null, hoverZone = null;
 
   function makePerson(d) {
-    const group = new T.Group(), body = new T.Mesh(bodyGeo, matFor(d.lang)), head = new T.Mesh(headGeo, matFor(d.lang));
+    const group = new T.Group(), body = new T.Mesh(bodyGeo, bodyMat(d)), head = new T.Mesh(headGeo, headMat(d));
     body.position.y = 0.53; head.position.y = 1.3; group.add(body, head); group.userData.person = d.id; group.scale.setScalar(SIZE); scene.add(group);
     // name tag: who this is, where from, and their language. Shown for everyone in your room.
-    const tag = label((g, w, h, name, sub, me) => {
-      g.font = `600 34px ${FONT}`; const top = fit(g, name, w - 44), tw = g.measureText(top).width;
+    // name tag: flag, name, then kind of person and language. A raised hand turns it yellow; the guide's is dark.
+    const tag = label((g, w, h, name, sub, look, pic) => {
+      const fw = pic ? 44 : 0;
+      g.font = `600 34px ${FONT}`; const top = fit(g, name, w - 48 - fw), tw = g.measureText(top).width + fw;
       g.font = `500 24px ${FONT}`; const low = fit(g, sub, w - 44), bw = Math.min(w - 4, Math.max(tw, g.measureText(low).width) + 40), bx = (w - bw) / 2;
-      pill(g, bx, 4, bw, 92, 18, me ? '#e8891a' : 'rgba(255,255,255,0.96)'); g.textAlign = 'center'; g.textBaseline = 'middle';
-      g.fillStyle = '#1d1b4b'; g.font = `600 34px ${FONT}`; g.fillText(top, w / 2, 34);
-      g.fillStyle = me ? '#1d1b4b' : '#5d6079'; g.font = `500 24px ${FONT}`; g.fillText(low, w / 2, 72);
+      const bg = { me: '#e8891a', hand: '#ffd84d', guide: '#1d1b4b' }[look] || 'rgba(255,255,255,0.96)', ink = look === 'guide' ? '#fff' : '#1d1b4b';
+      pill(g, bx, 4, bw, 92, 18, bg); g.textBaseline = 'middle'; g.textAlign = 'left';
+      const x0 = (w - tw) / 2;
+      if (pic) { g.drawImage(pic, x0, 20, 36, 27); g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 1; g.strokeRect(x0 + 0.5, 20.5, 35, 26); }
+      g.fillStyle = ink; g.font = `600 34px ${FONT}`; g.fillText(top, x0 + fw, 34);
+      g.textAlign = 'center'; g.fillStyle = look === 'guide' ? '#f0c15a' : (look === 'me' || look === 'hand' ? '#1d1b4b' : '#5d6079'); g.font = `500 24px ${FONT}`; g.fillText(low, w / 2, 72);
       return bw / w;
-    }, 300, 100, 132);
+    }, 320, 100, 140);
     tag.center.set(0.5, 0); tag.visible = false; scene.add(tag);
     return { group, body, head, tag, key: '' };
   }
@@ -135,8 +160,12 @@ export function createMap(canvas, venue, base, handlers = {}) {
       seen.add(d.id); counts.set(d.zone, (counts.get(d.zone) || 0) + 1);
       let p = people.get(d.id); if (!p) { p = makePerson(d); people.set(d.id, p); }
       p.data = d; p.group.position.set(d.seat[0], FLOOR, d.seat[1]); p.tag.position.set(d.seat[0], FLOOR + 1.72 * SIZE, d.seat[1]);
-      const key = `${d.name}|${d.lang}|${d.country}|${d.id === me}`;
-      if (key !== p.key) { p.key = key; p.body.material = p.head.material = matFor(d.lang); p.tag.userData.redraw(d.id === me ? 'You' : firstName(d.name), [d.country, d.langName].filter(Boolean).join(' · '), d.id === me); }
+      const key = `${d.name}|${d.lang}|${d.country}|${d.id === me}|${d.avatar}|${d.role}|${!!d.hand}`;
+      if (key !== p.key) {
+        p.key = key; p.body.material = bodyMat(d); p.head.material = headMat(d);
+        const draw = () => { const cur = p.data; p.tag.userData.redraw((cur.hand ? '✋ ' : '') + (cur.id === meId ? 'You' : firstName(cur.name)), [cur.roleName, cur.langName].filter(Boolean).join(' · '), cur.hand ? 'hand' : (cur.id === meId ? 'me' : (cur.role === 'guide' || cur.role === 'host' ? 'guide' : '')), flagPic(cur.country, draw)); };
+        draw();
+      }
       if (d.id === me) { meRing.visible = true; meRing.position.set(d.seat[0], FLOOR + 0.05, d.seat[1]); myZone = d.zone; }
     }
     for (const [id, p] of people) if (!seen.has(id)) { scene.remove(p.group, p.tag); p.tag.material.map.dispose(); p.tag.material.dispose(); people.delete(id); if (bubbleFor === id) hideBubble(); }
@@ -234,7 +263,8 @@ export function createMap(canvas, venue, base, handlers = {}) {
       sp.visible = !clash; if (!clash) kept.push({ x, y, hw, hh });
     };
     if (bubble.visible || bubbleFor) place(bubble, !!bubbleFor, true);
-    const tags = [...people.entries()].sort(([a], [b]) => (speakers.has(b) - speakers.has(a)) || ((b === meId) - (a === meId)));
+    const rank = ([id, p]) => (speakers.has(id) ? 8 : 0) + (p.data.hand ? 4 : 0) + (p.data.role === 'guide' ? 2 : 0) + (id === meId ? 1 : 0); // who keeps their tag when tags collide
+    const tags = [...people.entries()].sort((a, b) => rank(b) - rank(a));
     for (const [id, p] of tags) place(p.tag, near && p.data.zone === myZone && id !== bubbleFor, true);
     for (const zn of [...zones.values()].sort((a, b) => b.rank - a.rank)) place(zn.tag, !(near && zn.z.id === myZone), false);
   }
