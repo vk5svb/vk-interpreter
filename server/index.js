@@ -12,7 +12,7 @@ import { Hub } from './rooms.js';
 import { Store } from './store.js';
 import QRCode from 'qrcode';
 import { googleTranslate, googleTts, googleStt } from './providers/google.js';
-import { geminiTranslate, geminiTts } from './providers/gemini.js';
+import { geminiTranslate, geminiTts, geminiStt } from './providers/gemini.js';
 import { azureTranslate, azureTts } from './providers/azure.js';
 import { sarvamTranslate, sarvamTts } from './providers/sarvam.js';
 import { mymemoryTranslate } from './providers/mymemory.js';
@@ -40,7 +40,12 @@ function buildEngines() {
     if (cfg.azureSpeechKey && cfg.azureSpeechRegion) tts.push(azureTts({ key: cfg.azureSpeechKey, region: cfg.azureSpeechRegion, timeout: t }));
     if (cfg.geminiKey && cfg.geminiTts) tts.push(geminiTts({ key: cfg.geminiKey, model: cfg.geminiTtsModel, voice: cfg.geminiVoice })); // last: slowest, and tightly limited on free keys
   }
-  const stt = cfg.googleKey && !cfg.mock ? googleStt({ key: cfg.googleKey, timeout: t }) : null;
+  // recognisers for browsers that have none of their own; they are tried in this order
+  const stt = [];
+  if (!cfg.mock) {
+    if (cfg.googleKey) stt.push(googleStt({ key: cfg.googleKey, timeout: t }));
+    if (cfg.geminiKey) stt.push(geminiStt({ key: cfg.geminiKey, model: cfg.geminiModel }));
+  }
   return { translator: new Translator(list), speech: new Speech({ tts, stt }) };
 }
 
@@ -129,7 +134,7 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
     app: cfg.appName,
     engines: { translate: translator.status(), voices: speech.tts.map((p) => p.name), serverStt: speech.canRecognize, test: cfg.mock },
     ok: { translate: cfg.mock || translator.providers.some((p) => p.name !== 'mymemory'), voices: speech.tts.length > 0 },
-    limits: { maxText: cfg.maxText, visitorFreeEntries: cfg.visitorFreeEntries },
+    limits: { maxText: cfg.maxText, visitorFreeEntries: cfg.visitorFreeEntries, sessionMinutes: cfg.sessionMinutes, requirePhone: cfg.requirePhone },
     regions: [...REGIONS, 'More languages'],
     languages: LANGUAGES.filter((l) => !l.extra || translator.providers.some((p) => p.supports(l)))
       .map((l) => ({ id: l.id, name: l.name, native: l.native, region: l.region, speech: l.speech, locales: l.locales, rtl: l.rtl ? 1 : undefined, voice: speech.hasVoice(l.id) ? 1 : undefined })),
@@ -141,7 +146,7 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
   const server = http.createServer(async (req, res) => {
     try {
       const url = new URL(req.url, 'http://x'), p = url.pathname, seg = p.split('/').filter(Boolean);
-      if (p === '/healthz') return json(res, 200, { ok: true, people: [...hub.rooms.values()].reduce((n, r) => n + r.online().length, 0) });
+      if (p === '/healthz') return json(res, 200, { ok: true, people: [...hub.rooms.values()].reduce((n, r) => n + r.countOnline(), 0) });
       if (p === '/api/config' && req.method === 'GET') return json(res, 200, config());
 
       // QR code that opens the venue (or one room) in the visitor's browser. /api/qr?room=domain-2&space=main
@@ -150,6 +155,8 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
         const q = new URLSearchParams(); const room = url.searchParams.get('room'), space = url.searchParams.get('space');
         if (room && /^[a-z0-9-]{1,40}$/i.test(room)) q.set('room', room);
         if (space && /^[a-z0-9-]{1,24}$/i.test(space) && space !== 'main') q.set('space', space);
+        if (url.searchParams.get('as') === 'visitor') q.set('as', 'visitor');                       // opens with "Visitor" chosen
+        if (['android', 'ios'].includes(url.searchParams.get('d'))) q.set('d', url.searchParams.get('d')); // shows that phone's tips
         const target = `${base}/${q.size ? '?' + q : ''}`;
         const svg = await QRCode.toString(target, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
         res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=300', 'x-join-url': target });
@@ -201,6 +208,13 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
         const text = await speech.recognize(audio, req.headers['content-type'] || '', who.speak, speechLocale(who.speak, who.country));
         if (text) room.say(who, text, 'voice');
         return json(res, 200, { text });
+      }
+      // a delegate or guide copies the whole conversation of the room they are in
+      if (seg[0] === 'api' && seg[1] === 'thread' && seg[2] && req.method === 'GET') {
+        const room = hub.get(seg[2]), who = room && room.people.get(url.searchParams.get('pid'));
+        if (!who || who.token !== url.searchParams.get('token')) return json(res, 403, { error: 'Enter the venue first.' });
+        if (who.role === 'visitor') return json(res, 403, { error: 'Delegates and guides can copy the conversation.' });
+        return json(res, 200, { room: (room.zone(who.zone) || {}).name, lang: who.listen, lines: room.thread(who) });
       }
       if (seg[0] === 'api' && seg[1] === 'transcript' && seg[2] && req.method === 'GET') {
         const room = hub.get(seg[2]);

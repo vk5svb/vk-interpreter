@@ -1,6 +1,19 @@
 // Translation router: picks an engine per language pair, caches results, and falls back when an engine fails.
 import { lang } from './languages.js';
 
+const LATIN = /[A-Za-z\u00C0-\u024F]/g, LETTER = /\p{L}/gu;
+const latinShare = (t) => { const all = (String(t).match(LETTER) || []).length; return all ? (String(t).match(LATIN) || []).length / all : 0; };
+/**
+ * People often do not speak purely the language they chose: Hinglish, Kanglish, Tanglish, English words in a Hindi
+ * sentence, Hindi typed in Latin letters, or simply English from someone who picked Kannada.
+ * This spots it from the letters: a good share of the text is in a different script from the chosen language's own.
+ */
+export function looksMixed(text, src) {
+  if (!src || String(text).length < 3) return false;
+  const share = latinShare(text), ownLatin = latinShare(src.native || src.name || '') > 0.5;
+  return ownLatin ? share < 0.75 : share > 0.25;
+}
+
 export class Translator {
   constructor(providers, { cacheSize = 5000, log = console } = {}) {
     this.providers = providers; this.cache = new Map(); this.cacheSize = cacheSize; this.inflight = new Map();
@@ -23,9 +36,13 @@ export class Translator {
     this.providers = this.providers.filter((p) => !this.health.get(p.name).status.startsWith('off'));
   }
 
-  chain(src, tgt) {
+  /** Engines for a pair, in order. Mixed-language text goes first to an engine that understands it as a whole (Gemini), and skips engines that need one pure language. */
+  chain(src, tgt, mixed = false) {
     const now = Date.now();
-    return this.providers.filter((p) => p.supports(src) && p.supports(tgt) && this.health.get(p.name).until <= now);
+    const list = this.providers.filter((p) => p.supports(src) && p.supports(tgt) && this.health.get(p.name).until <= now);
+    if (!mixed) return list;
+    const rank = (p) => (p.mixed === 'good' ? 0 : p.mixed === 'no' ? 2 : 1);
+    return list.slice().sort((a, b) => rank(a) - rank(b));
   }
   /** True if at least one engine can take this pair right now. */
   can(srcId, tgtId) { const s = lang(srcId), t = lang(tgtId); return !!(s && t && this.chain(s, t).length); }
@@ -58,7 +75,7 @@ export class Translator {
     for (const t of new Set(tgtIds)) {
       const key = `${srcId}|${t}|${text}`, tgt = lang(t);
       if (t === srcId || this.cache.has(key) || this.inflight.has(key) || !src || !tgt) { out.set(t, this.translate(text, srcId, t)); continue; }
-      const first = this.chain(src, tgt)[0];
+      const first = this.chain(src, tgt, looksMixed(text, src))[0];
       if (first && first.translateMany) { if (!groups.has(first)) groups.set(first, []); groups.get(first).push(t); } else out.set(t, this.translate(text, srcId, t));
     }
     for (const [p, list] of groups) {
@@ -83,14 +100,14 @@ export class Translator {
   async #run(text, srcId, tgtId) {
     const src = lang(srcId), tgt = lang(tgtId);
     if (!src || !tgt) throw new Error(`unknown language ${src ? tgtId : srcId}`);
-    const chain = this.chain(src, tgt);
+    const mixed = looksMixed(text, src), chain = this.chain(src, tgt, mixed);
     if (!chain.length) throw new Error(`no translation engine available for ${srcId} → ${tgtId}`);
     let last;
     for (const p of chain) {
       const h = this.health.get(p.name);
       try {
         this.stats.calls++; this.stats.chars += text.length;
-        const out = await p.translate(text, src, tgt);
+        const out = await p.translate(text, src, tgt, { mixed });
         if (typeof out !== 'string' || !out.trim()) throw new Error('empty result');
         h.fails = 0;
         return { text: out.trim(), provider: p.name };

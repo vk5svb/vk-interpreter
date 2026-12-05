@@ -7,7 +7,7 @@
 //   delegate  enters with the delegate pass, speaks and types freely unless the room's guide has muted
 //   visitor   no pass, listens and reads only; a few free entries a day, then a guide must let them in
 // (A "host" is an organiser who opened the app with the host key: a guide for every room, plus the record.)
-import { randomBytes } from 'crypto';
+import { randomBytes, createHash } from 'crypto';
 import { isLang, speechLocale } from './languages.js';
 
 const rid = (n = 9) => randomBytes(n).toString('base64url');
@@ -15,8 +15,15 @@ const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u
 const cleanLong = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, max);
 /** Passes are compared loosely: capitals, extra spaces and accents typed differently do not matter. */
 export const samePass = (a, b) => { const n = (s) => String(s ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase(); return !!n(b) && n(a) === n(b); };
+const ROOM_CARDS = 80; // people of a room that are sent to (and drawn for) each person in it; beyond that only the count grows
 const HISTORY = 15, HISTORY_AGE = 6 * 3600e3, LOG_MAX = 4000, AUDIO_KEEP = 150, REQUEST_TTL = 15 * 60e3, RECONNECT_HOLD = 20000;
 
+/** A mobile number reduced to its digits, so "+91 98765 43210", "098765-43210" and "9876543210" are one number. '' if it is not a number. */
+export function phoneDigits(raw) {
+  let d = String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '');
+  if (d.length === 12 && d.startsWith('91')) d = d.slice(2); // India, with or without the country code
+  return d.length >= 7 && d.length <= 15 ? d : '';
+}
 /** Seat positions for a room: a grid inside it, ordered from its focus point outwards. */
 export function seatSlots(zone) {
   const [x0, z0, x1, z1] = zone.seatRect || [zone.rect[0] + 1.2, zone.rect[1] + 1.2, zone.rect[2] - 1.2, zone.rect[3] - 1.2];
@@ -64,7 +71,10 @@ export class Hub {
     const spaces = {}; for (const [code, r] of this.rooms) spaces[code] = r.snapshot();
     return { saved: Date.now(), visits: [...this.visits], spaces };
   }
-  save() { this.store?.request(() => this.snapshot()); }
+  save() { this.store?.request(() => this.snapshot(), this.crowd() > 800 ? 20000 : 1500); }
+  crowd() { let n = 0; for (const r of this.rooms.values()) n += r.count; return n; }
+  /** The number itself is never kept: only this fingerprint of it, which is enough to tell "same number" from "different number". */
+  phoneKey(raw) { const d = phoneDigits(raw); return d ? 'ph-' + createHash('sha256').update(`${this.cfg.hostKey || 'sabha'}:${d}`).digest('base64url').slice(0, 16) : ''; }
   visitsUsed(device) { const v = this.visits.get(device); return v && v.day === new Date().toDateString() ? v.used : 0; }
   sweep() {
     const now = Date.now();
@@ -82,13 +92,14 @@ export class Room {
     this.people = new Map(); this.floors = new Map(); this.ctls = new Map(); this.requests = new Map();
     this.log = []; this.slots = new Map(); this.abouts = new Map();
     this.chars = 0; this.day = new Date().toDateString(); this.lastActive = Date.now(); this.stateTimer = null; this.ended = false;
+    this.count = 0; this.sent = { rooms: '', requests: '', zones: new Map() }; // what was last sent to everyone, so only changes go out
     for (const z of venue.zones) if (z.about) this.setAbout(z.id, z.about, z.aboutLang || 'en');
   }
   get cfg() { return this.hub.cfg; }
   /** The lasting part of this room: people (so a reload or restart brings them back to their seat and role), mutes, guide notes. */
   snapshot() {
     const ctls = {}; for (const [z, c] of this.ctls) ctls[z] = { muteAll: c.muteAll, allowed: [...c.allowed], muted: [...c.muted], hands: c.hands };
-    const people = [...this.people.values()].map((p) => ({ id: p.id, token: p.token, name: p.name, country: p.country, speak: p.speak, listen: p.listen, role: p.role, device: p.device, avatar: p.avatar, charge: p.charge, zone: p.zone, seat: p.seat }));
+    const people = [...this.people.values()].map((p) => ({ id: p.id, token: p.token, name: p.name, country: p.country, speak: p.speak, listen: p.listen, role: p.role, device: p.device, phone: p.phone, joined: p.joined, avatar: p.avatar, charge: p.charge, zone: p.zone, seat: p.seat }));
     const abouts = [...this.abouts.values()].filter((a) => !this.zone(a.zone)?.about || a.text !== this.zone(a.zone).about).map((a) => ({ zone: a.zone, src: a.src, text: a.text }));
     return { people, ctls, abouts };
   }
@@ -113,7 +124,7 @@ export class Room {
     for (const p of s.people || []) {
       if (!this.zone(p.zone) || !p.id || !p.token) continue;
       // offline for now: they get a couple of minutes to reconnect before they are forgotten
-      this.people.set(p.id, { ...p, ws: null, online: false, gone: now + 60000, sent: [], graceUntil: 0 });
+      this.people.set(p.id, { joined: now, phone: '', ...p, key: p.phone || p.device, ws: null, online: false, gone: now + 60000, sent: [], graceUntil: 0 });
     }
     for (const [z, c] of Object.entries(s.ctls || {})) if (this.zone(z)) this.ctls.set(z, { muteAll: !!c.muteAll, allowed: new Set(c.allowed), muted: new Set(c.muted), hands: c.hands || [] });
     for (const a of s.abouts || []) if (this.zone(a.zone)) this.setAbout(a.zone, a.text, a.src);
@@ -123,7 +134,8 @@ export class Room {
   /** Speaking rules of one room: is it muted, who is allowed anyway, who is muted individually, whose hand is up. */
   ctl(zoneId) { if (!this.ctls.has(zoneId)) this.ctls.set(zoneId, { muteAll: false, allowed: new Set(), muted: new Set(), hands: [] }); return this.ctls.get(zoneId); }
   online() { return [...this.people.values()].filter((p) => p.online); }
-  inZone(zoneId) { return this.online().filter((p) => p.zone === zoneId); }
+  countOnline() { let n = 0; for (const p of this.people.values()) if (p.online) n++; return (this.count = n); }
+  inZone(zoneId) { const out = []; for (const p of this.people.values()) if (p.online && p.zone === zoneId) out.push(p); return out; }
   /** Daily allowance of translated characters, so a stuck microphone cannot run up a bill. */
   spend(n) {
     const today = new Date().toDateString(); if (today !== this.day) { this.day = today; this.chars = 0; }
@@ -153,18 +165,75 @@ export class Room {
     return { id: p.id, name: p.name, country: p.country, lang: p.speak, zone: p.zone, seat: p.seat, role: p.role, avatar: p.avatar,
       charge: p.charge || undefined, hand: this.ctl(p.zone).hands.includes(p.id) || undefined, can: this.canSpeak(p) };
   }
-  state() {
-    const floors = {}, rooms = {};
-    for (const [z, f] of this.floors) if (f.speaker || f.queue.length) floors[z] = { speaker: f.speaker, queue: f.queue.slice() };
-    for (const [z, c] of this.ctls) if (c.muteAll) rooms[z] = { muteAll: true };
-    const requests = [...this.requests.values()].map((r) => ({ id: r.id, name: r.m.name, country: r.m.country, lang: r.m.lang, ts: r.ts }));
-    return { type: 'state', people: this.online().map((p) => this.card(p)), floors, rooms, requests };
+  // ---- what people see of the venue. Built for a crowd: everyone gets a few numbers about every room,
+  // and the people (up to ROOM_CARDS of them) only of the room they are standing in.
+  /** Every room in a few numbers: how many are there, who guides it, whether it is muted, who is speaking. */
+  summary() {
+    const rooms = {}; let total = 0;
+    for (const z of this.venue.zones) rooms[z.id] = { n: 0 };
+    for (const p of this.people.values()) {
+      if (!p.online) continue; total++;
+      const r = rooms[p.zone]; if (r) r.n++;
+      if (p.role === 'guide' && p.charge && rooms[p.charge]) (rooms[p.charge].guides ||= []).push(p.name);
+    }
+    this.count = total;
+    for (const [z, c] of this.ctls) if (c.muteAll && rooms[z]) rooms[z].muteAll = true;
+    for (const [z, f] of this.floors) { const sp = f.speaker && this.people.get(f.speaker); if (sp && rooms[z]) rooms[z].speaking = sp.name; }
+    return rooms;
   }
-  /** Sends the state to everyone, coalescing bursts of changes into one message. */
+  /** The people of one room that everyone in it sees, most relevant first, and the room's microphone line. */
+  detail(zoneId) {
+    const f = this.floor(zoneId), c = this.ctl(zoneId), here = this.inZone(zoneId);
+    const rank = (p) => (p.id === f.speaker ? 0 : this.isGuide(p) ? 1 : c.hands.includes(p.id) ? 2 : f.queue.includes(p.id) ? 3 : p.role === 'delegate' ? 4 : 5);
+    if (here.length > ROOM_CARDS) here.sort((a, b) => rank(a) - rank(b) || a.joined - b.joined);
+    return { people: here.slice(0, ROOM_CARDS).map((p) => this.card(p)), floors: f.speaker || f.queue.length ? { [zoneId]: { speaker: f.speaker, queue: f.queue.slice(0, 50) } } : {} };
+  }
+  requestList() { return [...this.requests.values()].map((r) => ({ id: r.id, name: r.m.name, country: r.m.country, lang: r.m.lang, ts: r.ts })); }
+  /** The whole picture for one person (sent when they arrive or come back). */
+  state(p) {
+    const d = this.detail(p.zone);
+    const you = this.card(p); p.cardSent = JSON.stringify(you);
+    return { type: 'state', ...d, you, rooms: this.summary(), requests: this.isGuide(p) ? this.requestList() : [] };
+  }
+  /**
+   * Sends what changed: room numbers to everyone, a room's people to those standing in it, waiting visitors to guides,
+   * and a person's own card when it changed. In a crowd the head-counts move all the time, so they go out at a calm pace
+   * (a muted room, a new guide or someone starting to speak still goes out at once).
+   */
+  flush() {
+    const sum = this.summary(), rooms = JSON.stringify(sum), requests = JSON.stringify(this.requestList()), now = Date.now();
+    const urgent = JSON.stringify(Object.entries(sum).map(([z, r]) => [z, !!r.muteAll, r.guides, !!r.speaking]));
+    const n = this.count, pace = n < 150 ? 0 : n < 1000 ? 2000 : n < 4000 ? 5000 : 10000;
+    let roomsNew = rooms !== this.sent.rooms;
+    if (roomsNew && urgent === this.sent.urgent && now - (this.sent.roomsAt || 0) < pace) { roomsNew = false; this.later(pace - (now - this.sent.roomsAt)); } // only head-counts moved: wait
+    const reqNew = requests !== this.sent.requests, changed = new Map();
+    // a room's people go out as changes only (who came or changed, who went), not the whole list each time
+    for (const z of this.venue.zones) {
+      const d = this.detail(z.id), floors = JSON.stringify(d.floors), old = this.sent.zones.get(z.id) || { cards: new Map(), floors: '{}' }, cards = new Map(), up = [], gone = [];
+      for (const c of d.people) { const j = JSON.stringify(c); cards.set(c.id, j); if (old.cards.get(c.id) !== j) up.push(j); }
+      for (const id of old.cards.keys()) if (!cards.has(id)) gone.push(id);
+      if (!up.length && !gone.length && floors === old.floors) continue;
+      this.sent.zones.set(z.id, { cards, floors });
+      changed.set(z.id, `${up.length ? `"up":[${up.join(',')}],` : ''}${gone.length ? `"gone":${JSON.stringify(gone)},` : ''}"floors":${floors},`);
+    }
+    if (roomsNew) { this.sent.rooms = rooms; this.sent.urgent = urgent; this.sent.roomsAt = now; }
+    this.sent.requests = requests;
+    for (const p of this.people.values()) {
+      if (!p.ws || p.ws.readyState !== 1) continue;
+      const mine = changed.get(p.zone) || '', req = reqNew && this.isGuide(p), card = JSON.stringify(this.card(p)), you = card !== p.cardSent;
+      if (!mine && !roomsNew && !req && !you) continue;
+      p.cardSent = card;
+      // the pieces are put together as text, so a room's list is turned into JSON once, not once per person
+      p.ws.send(`{"type":"state",${mine}${roomsNew ? `"rooms":${rooms},` : ''}${req ? `"requests":${requests},` : ''}${you ? `"you":${card},` : ''}"t":${now}}`);
+    }
+  }
+  later(ms) { if (!this.slowTimer) { this.slowTimer = setTimeout(() => { this.slowTimer = null; this.touch(); }, Math.max(50, ms)); this.slowTimer.unref?.(); } }
+  /** Something changed. Bursts of changes go out as one message; the bigger the crowd, the calmer the pace. */
   touch() {
     this.lastActive = Date.now(); this.hub.save();
     if (this.stateTimer) return;
-    this.stateTimer = setTimeout(() => { this.stateTimer = null; if (!this.ended) this.all(this.state()); }, 40);
+    const n = this.count, wait = n < 150 ? 40 : n < 1000 ? 500 : n < 4000 ? 1500 : 3000;
+    this.stateTimer = setTimeout(() => { this.stateTimer = null; if (!this.ended) this.flush(); }, wait);
   }
   error(p, code, msg) { this.send(p, { type: 'error', code, msg }); }
 
@@ -189,10 +258,20 @@ export class Room {
     if (!name) return { error: 'Please enter your name.' };
     if (role === 'delegate' && !samePass(m.pass, this.cfg.delegatePass)) return { error: 'That pass is not right. Delegates enter with the pass given by the organisers.', code: 'pass' };
     if (role === 'guide' && !samePass(m.pass, this.cfg.guidePass)) return { error: 'That pass is not right. Guides enter with the guide pass.', code: 'pass' };
-    if (this.online().length >= this.cfg.maxPeople) return { error: 'The venue is full right now. Please try again in a few minutes.' };
-    const who = { name, country: clean(m.country, 2).toUpperCase(), lang: isLang(m.lang) ? m.lang : 'en', avatar: m.avatar, zone: m.zone, charge: m.charge, device: clean(m.device, 48) || `anon-${rid(6)}` };
-    if (role === 'visitor' && !this.hub.visitorEnters(who.device)) {
-      for (const r of this.requests.values()) if (r.m.device === who.device) this.dropRequest(r); // one open request per device
+    if (this.countOnline() >= this.cfg.maxPeople) return { error: 'The venue is full right now. Please try again in a few minutes.' };
+    const who = { name, country: clean(m.country, 2).toUpperCase(), lang: isLang(m.lang) ? m.lang : 'en', avatar: m.avatar, zone: m.zone, charge: m.charge, device: clean(m.device, 48) || `anon-${rid(6)}`, phone: this.hub.phoneKey(m.phone) };
+    // one person, one phone: a mobile number can be in the venue once
+    if (this.cfg.requirePhone && !host) {
+      if (!who.phone) return { error: 'Please enter your mobile number (digits only, 7 to 15 of them).', code: 'phone' };
+      for (const q of [...this.people.values()]) {
+        if (q.phone !== who.phone) continue;
+        if (q.online && q.device !== who.device) return { error: 'This mobile number is already in the venue on another phone. Tap Leave there first, then enter here.', code: 'phone' };
+        this.forget(q); // the same person coming back (same phone, or the other one is gone): the earlier entry is closed
+      }
+    }
+    who.key = who.phone || who.device; // what a visitor's free entries are counted against
+    if (role === 'visitor' && !this.hub.visitorEnters(who.key)) {
+      for (const r of this.requests.values()) if (r.m.key === who.key) this.dropRequest(r); // one open request per person
       const req = { id: rid(6), ws, m: who, ts: Date.now(), onAdmit };
       this.requests.set(req.id, req);
       const guides = this.online().filter((g) => this.isGuide(g)).length;
@@ -204,7 +283,7 @@ export class Room {
   }
   enter(ws, who, role) {
     const p = {
-      id: rid(6), token: rid(12), name: who.name, country: who.country, speak: who.lang, listen: who.lang, role, device: who.device,
+      id: rid(6), token: rid(12), name: who.name, country: who.country, speak: who.lang, listen: who.lang, role, device: who.device, phone: who.phone || '', key: who.key || who.device, joined: Date.now(),
       avatar: this.avatarOf(who.avatar, who.country), charge: role === 'guide' && this.zone(who.charge) ? who.charge : null,
       zone: null, seat: null, ws, online: true, gone: 0, sent: [], graceUntil: 0,
     };
@@ -216,9 +295,9 @@ export class Room {
   /** 'flag' (the country's flag), a colour like #2f6fd0, or 'lang' (a colour that stands for the language). */
   avatarOf(a, country) { return a === 'flag' && country ? 'flag' : (/^#[0-9a-f]{6}$/i.test(a || '') ? a.toLowerCase() : (a === 'lang' || !country ? 'lang' : 'flag')); }
   welcome(p) {
-    this.send(p, { type: 'welcome', space: this.code, state: this.state(), history: this.history(p),
-      you: { id: p.id, token: p.token, role: p.role, name: p.name, country: p.country, lang: p.speak, zone: p.zone, charge: p.charge, avatar: p.avatar },
-      visits: p.role === 'visitor' ? { used: this.hub.visitsUsed(p.device), free: this.cfg.visitorFreeEntries } : undefined });
+    this.send(p, { type: 'welcome', space: this.code, state: this.state(p), history: this.history(p),
+      you: { id: p.id, token: p.token, role: p.role, name: p.name, country: p.country, lang: p.speak, zone: p.zone, charge: p.charge, avatar: p.avatar, until: this.until(p) || undefined },
+      visits: p.role === 'visitor' ? { used: this.hub.visitsUsed(p.key || p.device), free: this.cfg.visitorFreeEntries } : undefined });
     this.backfill(p); this.sendAbout(p);
   }
   // visitors who must be let in by a guide
@@ -235,6 +314,8 @@ export class Room {
     this.dropRequest(r);
   }
   dropRequest(r) { if (this.requests.delete(r.id)) this.touch(); }
+  /** When this person's session ends (ms), or 0 for no limit. Organisers have none. */
+  until(p) { const min = this.cfg.sessionMinutes; return min > 0 && p.role !== 'host' ? (p.joined || Date.now()) + min * 60e3 : 0; }
 
   recent(p) { const since = Date.now() - HISTORY_AGE; return this.log.filter((u) => u.zone === p.zone && u.ts > since).slice(-HISTORY); }
   history(p) { return this.recent(p).map((u) => this.view(u, p, true)); }
@@ -260,7 +341,7 @@ export class Room {
     for (const c of this.ctls.values()) { c.hands = c.hands.filter((x) => x !== p.id); c.allowed.delete(p.id); c.muted.delete(p.id); }
     this.people.delete(p.id); this.touch();
   }
-  leave(p) { this.send(p, { type: 'left' }); this.forget(p); }
+  leave(p, msg) { this.send(p, { type: 'left', msg }); this.forget(p); }
   remove(p, reason) {
     if (p.ws) { this.send(p, { type: 'removed', msg: reason || 'An organiser removed you from the venue.' }); try { p.ws.close(4001, 'removed'); } catch { /* ignore */ } }
     this.forget(p);
@@ -283,6 +364,7 @@ export class Room {
     const old = this.ctl(p.zone); old.hands = old.hands.filter((x) => x !== p.id); old.allowed.delete(p.id); // a raised hand or a permission belongs to the room it was given in
     this.place(p, zoneId);
     this.send(p, { type: 'moved', zone: p.zone, history: this.history(p) });
+    this.send(p, this.state(p)); // the people of the room just entered
     this.backfill(p); this.sendAbout(p);
     this.touch();
   }
@@ -339,7 +421,13 @@ export class Room {
         this.next(zoneId); this.touch();
       }
     }
-    for (const p of [...this.people.values()]) if (!p.online && p.gone && now - p.gone > 90000) this.forget(p);
+    for (const p of [...this.people.values()]) {
+      if (!p.online && p.gone && now - p.gone > 90000) { this.forget(p); continue; }
+      // every session has a time limit: a reminder five minutes before, then the person is taken back to the welcome screen
+      const end = this.until(p); if (!end || !p.online) continue;
+      if (now >= end) this.leave(p, `Your session of ${this.sessionText()} has ended. Thank you for visiting. You can enter again from the welcome screen.`);
+      else if (!p.warned && end - now <= 5 * 60e3) { p.warned = true; this.notice(p, `Your session ends in ${Math.max(1, Math.round((end - now) / 60e3))} minutes.`); }
+    }
     // a room cannot stay muted with no guide left to unmute it
     for (const [zoneId, c] of this.ctls) {
       if (c.muteAll && ![...this.people.values()].some((g) => (g.role === 'guide' && g.charge === zoneId) || (g.role === 'host' && g.zone === zoneId))) {
@@ -350,6 +438,8 @@ export class Room {
     }
     for (const r of [...this.requests.values()]) if (now - r.ts > REQUEST_TTL || r.ws.readyState !== 1) this.dropRequest(r);
   }
+
+  sessionText() { const m = this.cfg.sessionMinutes, h = Math.floor(m / 60), r = m % 60; return [h ? `${h} hour${h > 1 ? 's' : ''}` : '', r ? `${r} minutes` : ''].filter(Boolean).join(' '); }
 
   // ---------------------------------------------------------------- hands, and what a guide can do
   hand(p, up) {
@@ -383,7 +473,7 @@ export class Room {
         if (!t || t.role !== 'delegate') return;
         if (!this.inCharge(p, t.zone)) return deny();
         const c = this.ctl(t.zone); c.muted.delete(t.id); if (c.muteAll) c.allowed.add(t.id); c.hands = c.hands.filter((x) => x !== t.id);
-        this.notice(t, 'The guide has allowed you to speak. Tap Speak.');
+        this.notice(t, 'The guide has allowed you to speak. Tap Speak.'); this.send(t, this.state(t));
         break;
       }
       case 'mute': { // stop one delegate speaking
@@ -392,6 +482,7 @@ export class Room {
         const c = this.ctl(t.zone), f = this.floor(t.zone); c.allowed.delete(t.id); if (!c.muteAll) c.muted.add(t.id); c.hands = c.hands.filter((x) => x !== t.id);
         f.queue = f.queue.filter((x) => x !== t.id);
         if (f.speaker === t.id) { this.endTurn(t.zone, 'The guide has muted you.'); this.next(t.zone); } else this.notice(t, 'The guide has muted you. Raise your hand to ask to speak.');
+        this.send(t, this.state(t));
         break;
       }
       case 'end-turn': if (t && this.inCharge(p, t.zone) && this.floor(t.zone).speaker === t.id && !this.isGuide(t)) { this.endTurn(t.zone, 'The guide ended your turn.'); this.next(t.zone); } break;
@@ -412,13 +503,14 @@ export class Room {
 
   // ---------------------------------------------------------------- speaking: translate once per language, deliver to each listener
   /** What one listener receives for a phrase: the original plus the version in their own language. */
-  view(u, q, old = false) {
+  view(u, q, old = false, crowd = 0) {
     const self = u.from === q.id, same = self || q.listen === u.src;
     const tr = same ? null : (u.tr[q.listen] ?? null), lang = same ? u.src : q.listen;
     return {
       type: 'utterance', id: u.id, ts: u.ts, from: u.from, name: u.name, country: u.country, role: u.role, zone: u.zone, src: u.src, kind: u.kind, text: u.text,
       lang, tr, provider: same ? null : (u.prov[q.listen] || null), self, old,
-      audio: !self && (same || tr != null) && this.hub.speech.hasVoice(lang),
+      // in a very full room a server voice for every listener would be too much to send: there, each device uses its own voice
+      audio: !self && (same || tr != null) && crowd <= this.cfg.serverVoiceMax && this.hub.speech.hasVoice(lang),
       failed: !same && tr == null ? (u.fail[q.listen] || (old ? 'history' : 'error')) : undefined,
     };
   }
@@ -440,12 +532,16 @@ export class Room {
     if (this.log.length > LOG_MAX) this.log.splice(0, this.log.length - LOG_MAX);
     const stale = this.log[this.log.length - 1 - AUDIO_KEEP]; if (stale) stale.audio = {};
 
-    const targets = new Set();
-    for (const q of this.inZone(p.zone)) {
-      if (q.id === p.id || q.listen === u.src) this.send(q, this.view(u, q)); // same language: deliver at once
+    const targets = new Set(), here = this.inZone(p.zone), crowd = here.length;
+    // everyone who listens in the same language gets the very same message: it is put into JSON once
+    const same = []; let sameMsg = null;
+    for (const q of here) {
+      if (q.id === p.id) this.send(q, this.view(u, q));
+      else if (q.listen === u.src) same.push(q); // same language: deliver at once
       else targets.add(q.listen);
     }
-    const deliver = (lg) => { for (const q of this.inZone(u.zone)) if (q.id !== p.id && q.listen === lg && q.listen !== u.src) this.send(q, this.view(u, q)); };
+    for (const q of same) { sameMsg ||= JSON.stringify(this.view(u, q, false, crowd)); if (q.ws && q.ws.readyState === 1) q.ws.send(sameMsg); }
+    const deliver = (lg) => { let msg = null; for (const q of this.inZone(u.zone)) if (q.id !== p.id && q.listen === lg && q.listen !== u.src && q.ws && q.ws.readyState === 1) { msg ||= JSON.stringify(this.view(u, q, false, crowd)); q.ws.send(msg); } };
     const wanted = [];
     for (const lg of targets) { if (this.spend(text.length)) wanted.push(lg); else { u.fail[lg] = 'budget'; deliver(lg); } }
     const jobs = [...this.hub.translator.translateMany(text, u.src, wanted)].map(([lg, job]) => job.then(
@@ -457,7 +553,8 @@ export class Room {
   interim(p, rawText) {
     if (!this.holds(p)) return;
     const text = clean(rawText, 300); this.floor(p.zone).last = Date.now();
-    for (const q of this.inZone(p.zone)) if (q.id !== p.id) this.send(q, { type: 'interim', from: p.id, src: p.speak, text });
+    const msg = JSON.stringify({ type: 'interim', from: p.id, name: p.name, src: p.speak, text });
+    for (const q of this.inZone(p.zone)) if (q.id !== p.id && q.ws && q.ws.readyState === 1) q.ws.send(msg);
   }
   /** Audio for one phrase in one language. Made once, on first request, then shared by every listener of that language. */
   audioFor(id, lg) {
@@ -489,7 +586,7 @@ export class Room {
     const lg = isLang(m.lang) ? m.lang : null;
     if (lg && lg !== p.speak) { this.dropFloor(p); p.speak = lg; p.listen = lg; this.backfill(p); this.sendAbout(p); }
     if (m.avatar != null) p.avatar = this.avatarOf(m.avatar, p.country);
-    this.touch();
+    this.send(p, this.state(p)); this.touch();
   }
   end(msg) {
     this.ended = true; this.all({ type: 'ended', msg });
@@ -498,6 +595,10 @@ export class Room {
   }
 
   // ---------------------------------------------------------------- record
+  /** Everything said in one room, with times, as one person reads it: in their language where a translation exists. */
+  thread(p) {
+    return this.log.filter((u) => u.zone === p.zone).map((u) => { const tr = u.src === p.listen ? null : (u.tr[p.listen] ?? null); return { ts: u.ts, name: u.name, role: u.role, src: u.src, text: u.text, tr }; });
+  }
   transcript() {
     const langs = [...new Set(this.log.flatMap((u) => Object.keys(u.tr)))].sort();
     const rows = this.log.map((u) => ({ time: new Date(u.ts).toISOString(), room: (this.zone(u.zone) || {}).name || u.zone, speaker: u.name, role: u.role, country: u.country, kind: u.kind, language: u.src, original: u.text, translations: u.tr, engines: u.prov }));

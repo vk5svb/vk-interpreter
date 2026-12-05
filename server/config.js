@@ -33,7 +33,10 @@ export const cfg = {
 
   dataDir: e.DATA_DIR === undefined ? 'data' : e.DATA_DIR, // where lasting state is kept; set DATA_DIR= (empty) to keep nothing
   publicUrl: (e.PUBLIC_URL || '').replace(/\/+$/, ''),     // the address printed in QR codes; empty = the address the page was opened on
-  maxPeople: num(e.MAX_PEOPLE, 300),
+  maxPeople: num(e.MAX_PEOPLE, 5000),             // people in one space at the same time
+  requirePhone: (e.REQUIRE_PHONE || 'on') !== 'off', // everyone enters a mobile number; a number can be in the venue once
+  sessionMinutes: num(e.SESSION_MINUTES, 150),     // each person's time in the venue before they are returned to the welcome screen; 0 = no limit
+  serverVoiceMax: num(e.SERVER_VOICE_MAX, 150),    // above this many people in one room, listeners there use their device's own voice
   maxText: num(e.MAX_TEXT, 600),                  // characters per spoken phrase or typed message
   roomCharBudget: num(e.DAILY_CHAR_BUDGET || e.ROOM_CHAR_BUDGET, 1000000), // translated characters per day before it falls back to originals
   floorIdleMs: num(e.FLOOR_IDLE_MS, 120000),       // only when others are waiting to speak: silence after which the microphone passes on. 0 = never

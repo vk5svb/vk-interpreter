@@ -39,10 +39,10 @@ export class Store {
     try { return JSON.parse(fs.readFileSync(this.file, 'utf8')); } catch (err) { this.log.warn?.(`[store] could not read ${this.file}: ${err.message}`); return null; }
   }
   /** Asks for a save soon. get() is called at save time so the newest state is written. */
-  request(get) {
+  request(get, delay = 1500) {
     if (!this.file) return; this.getter = get;
     if (this.timer) return;
-    this.timer = setTimeout(() => { this.timer = null; this.flush(); }, 1500); this.timer.unref?.();
+    this.timer = setTimeout(() => { this.timer = null; this.flush(); }, delay); this.timer.unref?.();
   }
   flush() {
     if (!this.file || !this.getter) return;

@@ -2,7 +2,7 @@
 import { lang } from './languages.js';
 
 export class Speech {
-  constructor({ tts = [], stt = null, log = console } = {}) { this.tts = tts; this.stt = stt; this.log = log; this.voices = new Map(); this.stats = { ttsCalls: 0, ttsChars: 0, sttCalls: 0 }; this.problems = []; }
+  constructor({ tts = [], stt = null, log = console } = {}) { this.tts = tts; this.stt = [].concat(stt || []); this.log = log; this.voices = new Map(); this.stats = { ttsCalls: 0, ttsChars: 0, sttCalls: 0 }; this.problems = []; }
 
   async init() {
     const ok = [];
@@ -30,11 +30,14 @@ export class Speech {
     return v.provider.synthesize(text, v.voice);
   }
 
-  get canRecognize() { return !!this.stt; }
+  get canRecognize() { return [].concat(this.stt || []).length > 0; }
   async recognize(audio, mime, langId, locale) {
     if (!this.stt) throw new Error('server speech recognition is not set up');
     const l = lang(langId); if (!l) throw new Error('unknown language');
     this.stats.sttCalls++;
-    return this.stt.recognize(audio, mime, l, locale);
+    // stt may be one recogniser or several: the next is tried when one fails
+    let last;
+    for (const r of [].concat(this.stt)) { try { return await r.recognize(audio, mime, l, locale); } catch (err) { last = err; this.log.warn(`[speech] ${r.name} could not recognise a clip: ${err.message}`); } }
+    throw last;
   }
 }
