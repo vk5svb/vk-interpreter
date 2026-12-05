@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join · Sabha Interpreter</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .qrs{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px;margin-top:16px}
+  .qrc{background:#fff;color:#1d1b4b;border:1px solid #ddd;border-radius:14px;padding:12px;text-align:center;break-inside:avoid}
+  .qrc img{width:100%;max-width:190px;height:auto;display:block;margin:0 auto}
+  .qrc b{display:block;margin-top:6px}
+  .qrc.big{max-width:340px;margin:16px auto 0}
+  .qrc.big img{max-width:300px}
+  .qrc small{color:#555}
+  @media print{.noprint{display:none!important}body,.setup{background:#fff!important}}
+</style>
+</head>
+<body>
+<div class="setup"><main>
+  <p class="small noprint"><a href="./">Back to the venue</a></p>
+  <h1>Join by QR code</h1>
+  <p class="muted">Scan with a phone camera to open the interpreter. Visitors need no pass. Delegates and guides type the pass after scanning.</p>
+  <div class="qrc big"><img src="/api/qr" alt="QR code to join the venue"><b>Join the venue</b><small id="url"></small></div>
+  <h2 style="margin-top:28px">One code for each room</h2>
+  <p class="muted small">Print these for each room's door. Whoever scans lands in that room.</p>
+  <div class="qrs" id="rooms"></div>
+  <p class="noprint" style="margin-top:20px"><button class="btn primary" onclick="print()">Print this page</button></p>
+</main></div>
+<script>
+const q = new URLSearchParams(location.search), space = q.get('space');
+const sp = space && space !== 'main' ? `space=${encodeURIComponent(space)}` : '';
+document.querySelector('.big img').src = '/api/qr' + (sp ? '?' + sp : '');
+document.getElementById('url').textContent = location.origin;
+fetch('venues/naveed/venue.json').then((r) => r.json()).then((v) => {
+  const box = document.getElementById('rooms');
+  for (const z of v.zones) {
+    const d = document.createElement('div'); d.className = 'qrc';
+    const img = new Image(); img.alt = `QR code for ${z.name}`; img.loading = 'lazy'; img.src = `/api/qr?room=${encodeURIComponent(z.id)}${sp ? '&' + sp : ''}`;
+    const b = document.createElement('b'); b.textContent = z.name;
+    d.append(img, b); box.append(d);
+  }
+});
+</script>
+</body></html>

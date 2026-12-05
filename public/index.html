@@ -30,11 +30,22 @@
   <header id="room-head">
     <div class="top">
       <div><h1 id="room-name">…</h1><p id="room-sub">Connecting…</p></div>
-      <button id="me-chip" title="Your details, language and sound"><span class="dot" id="me-dot"></span><span id="me-name">Me</span></button>
+      <div class="me">
+        <button id="me-chip" title="Your details, language and sound"><span class="dot" id="me-dot"></span><span id="me-name">Me</span></button>
+        <button class="btn tiny" id="leave">Leave</button>
+      </div>
     </div>
     <div id="here" aria-label="People in this room"></div>
     <button class="linkish" id="here-more" hidden></button>
   </header>
+
+  <!-- only a guide sees this: the controls of their room, raised hands, visitors waiting at the door -->
+  <section id="guide-bar" hidden>
+    <div class="gb-row" id="gb-room"><span id="gb-text"></span><button class="btn tiny" id="gb-action"></button></div>
+    <ul id="gb-hands" class="gb-list"></ul>
+    <ul id="gb-requests" class="gb-list"></ul>
+  </section>
+  <p id="room-note" hidden></p>
 
   <section id="about" hidden>
     <h3><span id="about-title">About this place</span><button class="btn tiny" id="about-edit" hidden>Edit</button></h3>
@@ -44,7 +55,7 @@
 
   <div id="scroll">
     <p class="note" id="setup-note" hidden></p>
-    <p id="empty">Nobody has spoken here yet.<br>Tap <b>Speak</b> and talk in your own language, or type below.</p>
+    <p id="empty">Nobody has spoken here yet.</p>
     <ol id="log"></ol>
     <div id="live" hidden aria-live="polite"><b></b> <span dir="auto"></span></div>
   </div>
@@ -52,7 +63,7 @@
   <footer id="composer">
     <button id="talk" data-state="idle"><span id="talk-label">Speak</span><small id="talk-sub"></small></button>
     <div id="floor-line" aria-live="polite"></div>
-    <form id="say" autocomplete="off"><input class="input" id="text" maxlength="600" aria-label="Type a message"><button class="btn primary">Send</button></form>
+    <form id="say" autocomplete="off"><input class="input" id="text" maxlength="600" aria-label="Type a message"><button class="btn primary" id="send">Send</button></form>
     <div id="sound-line"><span id="sound-text"></span><button class="linkish" id="sound-toggle"></button></div>
   </footer>
 </aside>
@@ -61,17 +72,33 @@
 <dialog id="join">
   <form class="in" method="dialog" id="join-form">
     <h2 id="join-title">Welcome</h2>
-    <p class="sub">Tell us who you are. Everyone in the venue will see your name, country and language.</p>
+    <p class="sub">Everyone in the venue will see your name, country and language.</p>
+    <div class="field"><span>I am a</span>
+      <div class="seg" id="j-role" role="radiogroup" aria-label="I am a">
+        <button type="button" role="radio" data-v="visitor">Visitor</button><button type="button" role="radio" data-v="delegate">Delegate</button><button type="button" role="radio" data-v="guide">Guide</button>
+      </div>
+      <span class="hint" id="j-role-hint"></span></div>
+    <label class="field" id="f-pass" hidden><span>Pass</span><input id="j-pass" autocomplete="off" autocapitalize="off" placeholder="The pass given by the organisers"></label>
     <label class="field"><span>Your name</span><input id="j-name" maxlength="40" required autocomplete="name"></label>
-    <label class="field"><span>Country</span><select id="j-country"></select></label>
-    <label class="field"><span>Your language</span><select id="j-lang"></select>
-      <span class="hint">Speak in it. Whatever language other people use, you hear and read them in yours, and they hear you in theirs.</span></label>
-    <div class="row" style="margin-bottom:14px"><button class="btn tiny" type="button" id="test-sound">▶ Test sound</button><span id="test-result"></span></div>
-    <label class="check"><input type="checkbox" id="j-guide"><span>I am a guide or volunteer explaining an exhibit</span></label>
+    <div class="two">
+      <label class="field"><span>Country</span><select id="j-country"></select></label>
+      <label class="field"><span>Your language</span><select id="j-lang"></select></label>
+    </div>
+    <p class="hint" style="margin:-6px 0 14px">Whatever language other people use, you hear and read them in yours.</p>
+    <label class="field" id="f-charge" hidden><span>Room I am in charge of</span><select id="j-charge"></select></label>
+    <div class="field"><span>My figure on the map</span><div class="avatars" id="j-avatar"></div></div>
+    <div class="row" style="margin-bottom:12px"><button class="btn tiny" type="button" id="test-sound">▶ Test sound</button><span id="test-result"></span></div>
     <p class="err" id="join-err" role="alert"></p>
     <button class="btn primary wide" id="join-go" value="go">Enter the venue</button>
     <p class="small muted" style="margin:10px 0 0;text-align:center">AI interpretation can make mistakes. The original words are always shown too.</p>
   </form>
+  <!-- a visitor who has used their free entries waits here for a guide -->
+  <div class="in" id="waiting" hidden>
+    <h2>Please wait</h2>
+    <p id="waiting-msg"></p>
+    <p class="muted" id="waiting-guides"></p>
+    <div class="actions"><button class="btn" id="waiting-cancel">Cancel</button></div>
+  </div>
 </dialog>
 
 <!-- all rooms -->
@@ -92,15 +119,16 @@
     <p class="sub" id="me-sub"></p>
     <label class="field"><span>Your language</span><select id="m-lang"></select></label>
     <div class="row" style="margin-bottom:14px"><button class="btn tiny" type="button" id="me-test">▶ Test sound</button><span id="me-test-result"></span></div>
+    <label class="field" id="mf-charge" hidden><span>Room I am in charge of</span><select id="m-charge"></select></label>
+    <div class="field"><span>My figure on the map</span><div class="avatars" id="m-avatar"></div></div>
     <label class="check"><input type="checkbox" id="m-sound"><span>Read other people aloud to me <span class="muted">(use earphones in the hall)</span></span></label>
     <label class="check"><input type="checkbox" id="m-same"><span>I am joining from somewhere else: also read aloud people who speak my language</span></label>
     <label class="check"><input type="checkbox" id="m-orig"><span>Show the original words under each translation</span></label>
-    <label class="check"><input type="checkbox" id="m-guide"><span>I am a guide or volunteer explaining an exhibit</span></label>
     <div id="host-box" hidden>
-      <p class="note">You are a host. Tap any person to end their turn, mute or remove them. In an exhibition domain, use Edit to write its explanation.</p>
-      <div class="row"><a class="btn tiny" id="dl-record" href="#">Download the record (CSV)</a><a class="btn tiny" href="setup.html" target="_blank" rel="noopener">Setup check</a></div>
+      <p class="note">You are an organiser: you have a guide's controls in every room, and you can remove a person. Known limit: a visitor's 3 free entries are counted per browser, so clearing the browser data resets them.</p>
+      <div class="row"><a class="btn tiny" id="dl-record" href="#">Download the record (CSV)</a><a class="btn tiny" href="setup.html" target="_blank" rel="noopener">Setup check</a><a class="btn tiny" href="join.html" target="_blank" rel="noopener">Join QR codes</a></div>
     </div>
-    <div class="actions"><button class="btn" type="button" id="save-mine">Save my transcript</button><button class="btn" type="button" id="leave">Leave</button><button class="btn primary" value="save">Save</button></div>
+    <div class="actions"><button class="btn" type="button" id="save-mine">Save my transcript</button><button class="btn primary" value="save">Save</button></div>
   </form>
 </dialog>
 
@@ -109,12 +137,12 @@
   <div class="in">
     <button class="x" data-close aria-label="Close">×</button>
     <h2 id="pc-name"></h2>
-    <dl><dt>Country</dt><dd id="pc-country"></dd><dt>Language</dt><dd id="pc-lang"></dd><dt>Now in</dt><dd id="pc-room"></dd></dl>
+    <dl><dt>Country</dt><dd id="pc-country"></dd><dt>Language</dt><dd id="pc-lang"></dd><dt>Now in</dt><dd id="pc-room"></dd><dt>Here</dt><dd id="pc-status"></dd></dl>
     <div class="row" id="pc-acts"></div>
   </div>
 </dialog>
 
-<!-- host: write the explanation of a room -->
+<!-- guide: write the explanation of a room -->
 <dialog id="about-dialog">
   <form class="in" method="dialog">
     <h2>Explanation of this place</h2>
