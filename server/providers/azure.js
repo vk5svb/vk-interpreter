@@ -11,8 +11,8 @@ export function azureTranslate({ key, region, fetchImpl = fetch, timeout }) {
     name: 'azure',
     async init() { const j = await call(fetchImpl, `${BASE}/languages?api-version=3.0&scope=translation`, { timeout }); codes = new Set(Object.keys(j.translation)); return codes.size; },
     supports: (l) => !codes || codes.has(code(l)),
-    async translate(text, src, tgt) {
-      const q = new URLSearchParams({ 'api-version': '3.0', from: code(src), to: code(tgt) });
+    async translate(text, src, tgt, { mixed = false } = {}) {
+      const q = new URLSearchParams({ 'api-version': '3.0', ...(mixed ? {} : { from: code(src) }), to: code(tgt) }); // mixed-language text: Azure detects the language itself
       const j = await call(fetchImpl, `${BASE}/translate?${q}`, { method: 'POST', timeout, headers, body: JSON.stringify([{ Text: text }]) });
       return j[0].translations[0].text;
     },

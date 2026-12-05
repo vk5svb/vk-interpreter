@@ -15,10 +15,11 @@ export function googleTranslate({ key, fetchImpl = fetch, timeout }) {
       const list = j.data.languages; codes = new Set(list.map((x) => x.language)); return list;
     },
     supports: (l) => !codes || codes.has(code(l)),
-    async translate(text, src, tgt) {
+    // mixed-language text (Hinglish and the like): no source is named, so Google detects what it really is
+    async translate(text, src, tgt, { mixed = false } = {}) {
       const j = await call(fetchImpl, `${TR}?key=${encodeURIComponent(key)}`, {
         method: 'POST', timeout, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ q: [text], source: code(src), target: code(tgt), format: 'text' }),
+        body: JSON.stringify({ q: [text], ...(mixed ? {} : { source: code(src) }), target: code(tgt), format: 'text' }),
       });
       return j.data.translations[0].translatedText;
     },
@@ -56,11 +57,11 @@ export function googleStt({ key, fetchImpl = fetch, timeout }) {
   return {
     name: 'google',
     async recognize(audio, mime, l, locale) {
-      const encoding = /webm/.test(mime) ? 'WEBM_OPUS' : /ogg/.test(mime) ? 'OGG_OPUS' : null;
+      const wav = /wav/.test(mime), encoding = wav ? 'LINEAR16' : /webm/.test(mime) ? 'WEBM_OPUS' : /ogg/.test(mime) ? 'OGG_OPUS' : null;
       if (!encoding) throw new Error(`audio format ${mime || 'unknown'} is not supported`);
       const j = await call(fetchImpl, `${STT}?key=${encodeURIComponent(key)}`, {
         method: 'POST', timeout: Math.max(timeout, 20000), headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ config: { encoding, sampleRateHertz: 48000, languageCode: l.stt || locale || l.speech, enableAutomaticPunctuation: true }, audio: { content: audio.toString('base64') } }),
+        body: JSON.stringify({ config: { encoding, ...(wav ? {} : { sampleRateHertz: 48000 }), languageCode: l.stt || locale || l.speech, enableAutomaticPunctuation: true }, audio: { content: audio.toString('base64') } }),
       });
       return (j.results || []).map((r) => r.alternatives && r.alternatives[0] ? r.alternatives[0].transcript : '').join(' ').trim();
     },

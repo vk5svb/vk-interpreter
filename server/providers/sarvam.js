@@ -7,7 +7,7 @@ const MAYURA = new Set(['en', 'hi', 'bn', 'gu', 'kn', 'ml', 'mr', 'or', 'pa', 't
 
 export function sarvamTranslate({ key, model = 'sarvam-translate:v1', fetchImpl = fetch, timeout }) {
   return {
-    name: 'sarvam',
+    name: 'sarvam', mixed: 'no', // needs one named source language, so mixed-language text goes to other engines first
     async init() { return Object.keys(CODES).length; },
     supports: (l) => (model.startsWith('mayura') ? MAYURA.has(l.id) : l.id in CODES),
     async translate(text, src, tgt) {

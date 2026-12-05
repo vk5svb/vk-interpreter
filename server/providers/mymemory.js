@@ -18,7 +18,7 @@ export function chunk(text, max = 450) {
 export function mymemoryTranslate({ email = '', fetchImpl = fetch, timeout }) {
   const code = (l) => l.g === 'iw' ? 'he' : (l.id === 'fil' ? 'tl' : l.id);
   return {
-    name: 'mymemory',
+    name: 'mymemory', mixed: 'no',
     async init() { return 0; },
     supports: (l) => !l.extra,
     async translate(text, src, tgt) {
