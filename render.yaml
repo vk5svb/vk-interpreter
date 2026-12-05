@@ -16,5 +16,17 @@ services:
         sync: false
       - key: SARVAM_API_KEY
         sync: false
+      - key: DELEGATE_PASS
+        value: Jai Jinendra
+      - key: GUIDE_PASS
+        value: Jai Jinendra
       - key: HOST_KEY
         sync: false
+      # Keeping the record and guide actions across restarts needs a paid instance with a disk.
+      # 1) change "plan: free" above to "plan: starter"  2) uncomment the lines below.
+      # - key: DATA_DIR
+      #   value: /var/data
+    # disk:
+    #   name: sabha-data
+    #   mountPath: /var/data
+    #   sizeGB: 1
