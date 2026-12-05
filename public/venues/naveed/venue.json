@@ -1,6 +1,6 @@
 {
  "id": "naveed",
- "name": "Freedom Park dome, Bengaluru (VK 5.0, Naveed layout)",
+ "name": "Freedom Park dome, Bengaluru (VK 5.0)",
  "source": "https://dome-layout.vercel.app/naveed/",
  "model": "naveed.glb",
  "size": [
@@ -10,117 +10,31 @@
  "hideKinds": [
   "ground"
  ],
- "start": "main-sabha",
+ "start": "registration",
+ "groups": [
+  "Halls and meeting rooms",
+  "Exhibition",
+  "Other rooms"
+ ],
  "zones": [
   {
+   "id": "registration",
+   "name": "Registration",
+   "group": "Halls and meeting rooms",
    "rect": [
-    40.75,
-    4.87,
-    52.89,
-    10.35
+    12.21,
+    4.85,
+    19.46,
+    23.06
    ],
-   "color": "#9affac",
-   "id": "media-byte",
-   "name": "Media Byte Lounge"
+   "color": "#32c1ff",
+   "about": "",
+   "aboutLang": "en"
   },
   {
-   "rect": [
-    19.39,
-    11.09,
-    37.6,
-    23.16
-   ],
-   "color": "#9affac",
-   "id": "introduction",
-   "name": "Introduction Area"
-  },
-  {
-   "rect": [
-    37.83,
-    11.26,
-    48.17,
-    23.1
-   ],
-   "color": "#bcc6ff",
-   "id": "dhruv-khel",
-   "name": "Dhruv Khel"
-  },
-  {
-   "rect": [
-    47.95,
-    11.17,
-    58.54,
-    18.26
-   ],
-   "color": "#bcc6ff",
-   "id": "nyay-setu",
-   "name": "Nyay Setu"
-  },
-  {
-   "rect": [
-    67.23,
-    1.09,
-    74.55,
-    6.57
-   ],
-   "color": "#bcc6ff",
-   "id": "podcast-1",
-   "name": "Podcast Room 1"
-  },
-  {
-   "rect": [
-    74.51,
-    1.09,
-    81.83,
-    6.57
-   ],
-   "color": "#bcc6ff",
-   "id": "podcast-2",
-   "name": "Podcast Room 2"
-  },
-  {
-   "rect": [
-    82.47,
-    1.09,
-    109.57,
-    13.1
-   ],
-   "color": "#ffdfa9",
-   "id": "rtd",
-   "name": "RTD – Round Table Deliberation"
-  },
-  {
-   "rect": [
-    118.97,
-    1.12,
-    131.11,
-    12.89
-   ],
-   "color": "#7f7fff",
-   "id": "vip-lounge",
-   "name": "VIP Lounge"
-  },
-  {
-   "rect": [
-    71.77,
-    23.72,
-    79.4,
-    48.61
-   ],
-   "color": "#ffdfa9",
-   "id": "multipurpose",
-   "name": "Multipurpose Room"
-  },
-  {
-   "rect": [
-    79.4,
-    23.3,
-    134.3,
-    51.6
-   ],
-   "color": "#8f9097",
    "id": "main-sabha",
    "name": "Main Sabha Khand",
+   "group": "Halls and meeting rooms",
    "seatRect": [
     86,
     27.5,
@@ -131,7 +45,343 @@
     117.5,
     37.6
    ],
-   "spacing": 2
+   "rect": [
+    79.4,
+    23.3,
+    134.3,
+    51.6
+   ],
+   "color": "#8f9097",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "rtd",
+   "name": "Round Table (RTD)",
+   "group": "Halls and meeting rooms",
+   "rect": [
+    82.47,
+    1.09,
+    109.57,
+    13.1
+   ],
+   "color": "#ffdfa9",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "multipurpose",
+   "name": "Multipurpose Room",
+   "group": "Halls and meeting rooms",
+   "rect": [
+    71.77,
+    23.72,
+    79.4,
+    48.61
+   ],
+   "color": "#ffdfa9",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "domain-1",
+   "name": "Domain 1",
+   "sub": "Showcase 1",
+   "group": "Exhibition",
+   "kind": "exhibit",
+   "seatRect": [
+    44,
+    31,
+    53.4,
+    34.6
+   ],
+   "focus": [
+    47.7,
+    30.6
+   ],
+   "rect": [
+    41.55,
+    24.1,
+    53.82,
+    34.6
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "domain-2",
+   "name": "Domain 2",
+   "sub": "Showcase 2",
+   "group": "Exhibition",
+   "kind": "exhibit",
+   "seatRect": [
+    55.8,
+    31,
+    67.2,
+    34.6
+   ],
+   "focus": [
+    61.5,
+    30.6
+   ],
+   "rect": [
+    55.33,
+    24.17,
+    67.61,
+    34.6
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "domain-3",
+   "name": "Domain 3",
+   "sub": "Showcase 3",
+   "group": "Exhibition",
+   "kind": "exhibit",
+   "seatRect": [
+    55.8,
+    38,
+    67.2,
+    41.9
+   ],
+   "focus": [
+    61.5,
+    42.4
+   ],
+   "rect": [
+    55.38,
+    38,
+    67.66,
+    48.81
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "domain-4",
+   "name": "Domain 4",
+   "sub": "Showcase 4",
+   "group": "Exhibition",
+   "kind": "exhibit",
+   "seatRect": [
+    44,
+    38,
+    52,
+    41.7
+   ],
+   "focus": [
+    46.3,
+    42.2
+   ],
+   "rect": [
+    40.17,
+    38,
+    52.45,
+    48.52
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "domain-5",
+   "name": "Domain 5",
+   "sub": "Showcase 5",
+   "group": "Exhibition",
+   "kind": "exhibit",
+   "seatRect": [
+    19.5,
+    37.8,
+    28.8,
+    41.5
+   ],
+   "focus": [
+    25,
+    41.9
+   ],
+   "rect": [
+    18.9,
+    37.8,
+    31.17,
+    48.25
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "domain-6",
+   "name": "Domain 6",
+   "sub": "Showcase 6",
+   "group": "Exhibition",
+   "kind": "exhibit",
+   "seatRect": [
+    16.5,
+    31.2,
+    18.7,
+    40.6
+   ],
+   "focus": [
+    16.2,
+    35.85
+   ],
+   "rect": [
+    9.86,
+    29.73,
+    18.7,
+    42.01
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "domain-7",
+   "name": "Domain 7",
+   "sub": "Showcase 7",
+   "group": "Exhibition",
+   "kind": "exhibit",
+   "seatRect": [
+    19.5,
+    30.6,
+    28.8,
+    34.2
+   ],
+   "focus": [
+    25,
+    30.2
+   ],
+   "rect": [
+    18.84,
+    23.88,
+    31.12,
+    34.2
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "central-vistara",
+   "name": "Central Vistara",
+   "group": "Exhibition",
+   "rect": [
+    29.6,
+    30.4,
+    43,
+    41.5
+   ],
+   "seatRect": [
+    31.2,
+    33,
+    41.4,
+    40.4
+   ],
+   "color": "#ffa582",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "introduction",
+   "name": "Introduction Area",
+   "group": "Other rooms",
+   "rect": [
+    19.39,
+    11.09,
+    37.6,
+    23.16
+   ],
+   "color": "#9affac",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "dhruv-khel",
+   "name": "Dhruv Khel",
+   "group": "Other rooms",
+   "rect": [
+    37.83,
+    11.26,
+    48.17,
+    23.1
+   ],
+   "color": "#bcc6ff",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "nyay-setu",
+   "name": "Nyay Setu",
+   "group": "Other rooms",
+   "rect": [
+    47.95,
+    11.17,
+    58.54,
+    18.26
+   ],
+   "color": "#bcc6ff",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "podcast-1",
+   "name": "Podcast Room 1",
+   "group": "Other rooms",
+   "rect": [
+    67.23,
+    1.09,
+    74.55,
+    6.57
+   ],
+   "color": "#bcc6ff",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "podcast-2",
+   "name": "Podcast Room 2",
+   "group": "Other rooms",
+   "rect": [
+    74.51,
+    1.09,
+    81.83,
+    6.57
+   ],
+   "color": "#bcc6ff",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "vip-lounge",
+   "name": "VIP Lounge",
+   "group": "Other rooms",
+   "rect": [
+    118.97,
+    1.12,
+    131.11,
+    12.89
+   ],
+   "color": "#7f7fff",
+   "about": "",
+   "aboutLang": "en"
+  },
+  {
+   "id": "media-byte",
+   "name": "Media Byte Lounge",
+   "group": "Other rooms",
+   "rect": [
+    40.75,
+    4.87,
+    52.89,
+    10.35
+   ],
+   "color": "#9affac",
+   "about": "",
+   "aboutLang": "en"
   }
  ],
  "areas": [
@@ -144,8 +394,7 @@
     23.06
    ],
    "color": "#32c1ff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Office",
@@ -156,8 +405,7 @@
     11.45
    ],
    "color": "#bcc6ff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Media Room",
@@ -168,8 +416,7 @@
     10.35
    ],
    "color": "#9affac",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Media Byte Lounge",
@@ -180,8 +427,7 @@
     10.35
    ],
    "color": "#9affac",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "First Aid",
@@ -192,8 +438,7 @@
     10.33
    ],
    "color": "#bcc6ff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Introduction Area",
@@ -204,8 +449,7 @@
     23.16
    ],
    "color": "#9affac",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Dhruv Khel",
@@ -216,8 +460,7 @@
     23.1
    ],
    "color": "#bcc6ff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Nyay Setu",
@@ -228,8 +471,7 @@
     18.26
    ],
    "color": "#bcc6ff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Podcast Room 1",
@@ -240,8 +482,7 @@
     6.57
    ],
    "color": "#bcc6ff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Podcast Room 2",
@@ -252,8 +493,7 @@
     6.57
    ],
    "color": "#bcc6ff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "RTD – Round Table Deliberation",
@@ -264,8 +504,7 @@
     13.1
    ],
    "color": "#ffdfa9",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Sahab Ji Khand",
@@ -276,8 +515,7 @@
     12.89
    ],
    "color": "#ffdfa9",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "VIP Lounge and dining",
@@ -288,8 +526,7 @@
     12.89
    ],
    "color": "#7f7fff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "VIP Wash Room",
@@ -300,8 +537,7 @@
     12.59
    ],
    "color": "#7f7fff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Public Washroom",
@@ -312,8 +548,7 @@
     12.25
    ],
    "color": "#f1f1f1",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Inventory Room",
@@ -324,8 +559,7 @@
     23.62
    ],
    "color": "#ff5c51",
-   "group": "room",
-   "light": true
+   "group": "room"
   },
   {
    "name": "GG Khand",
@@ -336,8 +570,7 @@
     23.27
    ],
    "color": "#ffdfa9",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Sadhu ji Khand",
@@ -348,8 +581,7 @@
     23.27
    ],
    "color": "#ffad2c",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Sadhvi ji Khand",
@@ -360,8 +592,7 @@
     23.27
    ],
    "color": "#ffad2c",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Sadhvi ji wada",
@@ -372,8 +603,7 @@
     23
    ],
    "color": "#7f7fff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Sadhu ji wada",
@@ -384,8 +614,7 @@
     23.08
    ],
    "color": "#7f7fff",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Multipurpose Room",
@@ -396,8 +625,7 @@
     48.61
    ],
    "color": "#ffdfa9",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Main Sabha Khand",
@@ -408,8 +636,7 @@
     51.6
    ],
    "color": "#8f9097",
-   "group": "room",
-   "light": true
+   "group": "room"
   },
   {
    "name": "Stage",
@@ -420,8 +647,7 @@
     48.67
    ],
    "color": "#ffce8e",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "Mountain Area",
@@ -432,8 +658,7 @@
     51.6
    ],
    "color": "#c9c6bd",
-   "group": "room",
-   "light": false
+   "group": "room"
   },
   {
    "name": "VK Exhibition",
@@ -444,8 +669,7 @@
     49.05
    ],
    "color": "#8f9097",
-   "group": "exhibition",
-   "light": true
+   "group": "exhibition"
   },
   {
    "name": "Showcase 7",
@@ -456,8 +680,7 @@
     30.04
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Showcase 1",
@@ -468,8 +691,7 @@
     30.26
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Showcase 2",
@@ -480,8 +702,7 @@
     30.34
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Showcase 6",
@@ -492,8 +713,7 @@
     42.01
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Showcase 5",
@@ -504,8 +724,7 @@
     48.25
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Showcase 4",
@@ -516,8 +735,7 @@
     48.52
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Showcase 3",
@@ -528,8 +746,7 @@
     48.81
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Central Vistara",
@@ -540,8 +757,7 @@
     41.5
    ],
    "color": "#ffa582",
-   "group": "exhibition",
-   "light": false
+   "group": "exhibition"
   },
   {
    "name": "Entry corridor, west (8 ft)",
@@ -552,8 +768,7 @@
     25.9
    ],
    "color": "#ffffa6",
-   "group": "corridor",
-   "light": false
+   "group": "corridor"
   },
   {
    "name": "8 ft corridor",
@@ -564,8 +779,7 @@
     4.6
    ],
    "color": "#ffffa6",
-   "group": "corridor",
-   "light": false
+   "group": "corridor"
   },
   {
    "name": "Corridor to the Podcast Rooms and RTD",
@@ -576,8 +790,7 @@
     13.02
    ],
    "color": "#ffffa6",
-   "group": "corridor",
-   "light": false
+   "group": "corridor"
   },
   {
    "name": "13′6″ corridor",
@@ -588,8 +801,7 @@
     17.15
    ],
    "color": "#ffffa6",
-   "group": "corridor",
-   "light": false
+   "group": "corridor"
   },
   {
    "name": "South corridor (8′6″)",
@@ -600,8 +812,7 @@
     51.65
    ],
    "color": "#c9c6bd",
-   "group": "corridor",
-   "light": false
+   "group": "corridor"
   }
  ]
 }
