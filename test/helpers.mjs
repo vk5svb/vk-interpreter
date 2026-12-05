@@ -3,9 +3,11 @@ import { createApp } from '../server/index.js';
 import { Translator } from '../server/translate.js';
 import { Speech } from '../server/speech.js';
 import { mockTranslate } from '../server/providers/mock.js';
+import { cfg } from '../server/config.js';
 
 const quiet = { info() {}, warn() {}, log() {} };
-export async function startApp({ provider = mockTranslate(), tts = [] } = {}) {
+export async function startApp({ provider = mockTranslate(), tts = [], hostKey = 'host-secret' } = {}) {
+  cfg.hostKey = hostKey;
   const translator = new Translator([provider], { log: quiet }), speech = new Speech({ tts, log: quiet });
   const app = await createApp({ engines: { translator, speech }, log: quiet });
   await new Promise((r) => app.server.listen(0, r));
@@ -16,8 +18,8 @@ export async function startApp({ provider = mockTranslate(), tts = [] } = {}) {
 }
 
 /** A simulated delegate: connects, joins, and records every message it receives. */
-export function delegate(app, code, join) {
-  const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws?code=${code}`), got = [], waiters = [];
+export function delegate(app, join, space = 'main') {
+  const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws?venue=naveed&space=${space}`), got = [], waiters = [];
   const d = {
     ws, got, me: null,
     send: (o) => ws.send(JSON.stringify(o)),

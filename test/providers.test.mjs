@@ -94,3 +94,61 @@ test('language catalogue is consistent', () => {
   assert.equal(speechLocale('en', 'IN'), 'en-IN'); assert.equal(speechLocale('pt', 'PT'), 'pt-PT'); assert.equal(speechLocale('kn', 'US'), 'kn-IN'); assert.equal(speechLocale('bn', 'bd'), 'bn-BD');
   assert.ok(ids.length >= 95);
 });
+
+test('Gemini: picks the newest fast model, one request for many languages, key kept out of the address', async () => {
+  const { geminiTranslate, pickModel } = await import('../server/providers/gemini.js');
+  const models = [{ name: 'models/gemini-3.6-flash', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3.5-flash-lite', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-3.1-flash-lite', supportedGenerationMethods: ['generateContent'] }, { name: 'models/gemini-3.1-flash-image', supportedGenerationMethods: ['generateContent'] },
+    { name: 'models/gemini-4.0-flash-lite-preview', supportedGenerationMethods: ['generateContent'] }, { name: 'models/text-embedding-004', supportedGenerationMethods: ['embedContent'] }];
+  assert.equal(pickModel(models), 'gemini-3.5-flash-lite'); assert.equal(pickModel(models.slice(0, 1)), 'gemini-3.6-flash'); assert.equal(pickModel([]), null);
+  const f = recorder((url) => url.includes(':generateContent') ? { body: { candidates: [{ content: { parts: [{ text: '```json\n{"kn":"ನಮಸ್ಕಾರ","th":"สวัสดี"}\n```' }] } }] } } : { body: { models } });
+  const g = geminiTranslate({ key: 'AIza-secret', fetchImpl: f }); assert.equal(await g.init(), 'gemini-3.5-flash-lite');
+  assert.deepEqual(await g.translateMany('नमस्ते', lang('hi'), [lang('kn'), lang('th')]), { kn: 'ನಮಸ್ಕಾರ', th: 'สวัสดี' });
+  const c = f.calls.at(-1); assert.match(c.url, /models\/gemini-3\.5-flash-lite:generateContent$/); assert.ok(!c.url.includes('AIza')); assert.equal(c.headers['x-goog-api-key'], 'AIza-secret');
+  assert.deepEqual(JSON.parse(c.json.contents[0].parts[0].text), { spoken_in: 'Hindi', translate_into: { kn: 'Kannada', th: 'Thai' }, text: 'नमस्ते' });
+  assert.equal(c.json.generationConfig.responseMimeType, 'application/json');
+  assert.equal(await g.translate('नमस्ते', lang('hi'), lang('kn')), 'ನಮಸ್ಕಾರ');
+  const bad = geminiTranslate({ key: 'k', fetchImpl: recorder(() => ({ status: 403, body: { error: { message: 'API key not valid' } } })) });
+  await assert.rejects(bad.init(), /HTTP 403/);
+});
+
+test('router: a batch engine gets one call for all languages; a language missing from its reply falls back', async () => {
+  const batchCalls = [];
+  const gem = { name: 'gemini', init: async () => 0, supports: () => true, translate: async (t, s, tg) => `g1:${tg.id}:${t}`,
+    translateMany: async (t, s, tgts) => { batchCalls.push(tgts.map((x) => x.id)); return Object.fromEntries(tgts.filter((x) => x.id !== 'sw').map((x) => [x.id, `g:${x.id}:${t}`])); } };
+  const tr = new Translator([gem], { log: quiet }); await tr.init();
+  const out = tr.translateMany('hello', 'en', ['kn', 'th', 'sw', 'en', 'kn']);
+  const res = Object.fromEntries(await Promise.all([...out].map(async ([k, v]) => [k, (await v).text])));
+  assert.deepEqual(res, { kn: 'g:kn:hello', th: 'g:th:hello', sw: 'g1:sw:hello', en: 'hello' });
+  assert.deepEqual(batchCalls, [['kn', 'th', 'sw']]);
+  await Promise.all([...tr.translateMany('hello', 'en', ['kn', 'th'])].map(([, v]) => v)); assert.equal(batchCalls.length, 1, 'second time comes from the cache');
+  const single = tr.translateMany('solo', 'en', ['ja']); assert.equal((await single.get('ja')).text, 'g1:ja:solo'); assert.equal(batchCalls.length, 1, 'one language needs no batch');
+});
+
+test('Sarvam voices: request format and which languages they cover', async () => {
+  const { sarvamTts } = await import('../server/providers/sarvam.js');
+  const f = recorder(() => ({ body: { request_id: 'r', audios: [Buffer.from('AB').toString('base64'), Buffer.from('CD').toString('base64')] } }));
+  const t = sarvamTts({ key: 'sk', fetchImpl: f });
+  assert.deepEqual(t.voiceFor(lang('kn')), { name: 'default', languageCode: 'kn-IN' }); assert.equal(t.voiceFor(lang('or')).languageCode, 'od-IN'); assert.equal(t.voiceFor(lang('th')), null);
+  assert.equal((await t.synthesize('ನಮಸ್ಕಾರ', t.voiceFor(lang('kn')))).toString(), 'ABCD');
+  const c = f.calls[0]; assert.equal(c.url, 'https://api.sarvam.ai/text-to-speech'); assert.equal(c.headers['api-subscription-key'], 'sk');
+  assert.deepEqual(c.json, { text: 'ನಮಸ್ಕಾರ', language_code: 'kn-IN', model: 'bulbul:v3', output_audio_codec: 'mp3', pace: 1.05 });
+});
+
+test('a rejected Google key is reported with the reason and a fix, not silently replaced', async () => {
+  const { createApp } = await import('../server/index.js'); const { Speech } = await import('../server/speech.js');
+  const denied = async () => { throw new Error('HTTP 403 {"error":{"message":"Cloud Translation API has not been used in project 123 before or it is disabled."}}'); };
+  const mk = (name) => ({ name, init: denied, supports: () => true, translate: async () => 'x' });
+  const free = { name: 'mymemory', init: async () => 0, supports: () => true, translate: async () => 'x' };
+  const ttsBad = { name: 'google', init: denied, voiceFor: () => null, synthesize: async () => Buffer.from('') };
+  // the Google key is rejected by both Cloud Translation and Gemini: one clear problem, plus "no working engine" and "no voices"
+  let app = await createApp({ engines: { translator: new Translator([mk('google'), mk('gemini'), free], { log: quiet }), speech: new Speech({ tts: [ttsBad], log: quiet }) }, log: quiet, borrowedGeminiKey: true });
+  let p = app.problems(); app.hub.close();
+  assert.deepEqual(p.map((x) => `${x.kind}:${x.name}`), ['translate:none', 'translate:google', 'voice:google', 'voice:none']);
+  assert.match(p[1].fix, /enable "Cloud Translation API"/); assert.match(p[2].fix, /Cloud Text-to-Speech API/); assert.match(p[1].reason, /disabled/);
+  // the same key works as a Gemini key: Cloud Translation being off is then not a fault
+  const gemOk = { name: 'gemini', model: 'gemini-3.5-flash-lite', init: async () => 'm', supports: () => true, translate: async () => 'x' };
+  app = await createApp({ engines: { translator: new Translator([mk('google'), gemOk, free], { log: quiet }), speech: new Speech({ tts: [], log: quiet }) }, log: quiet, borrowedGeminiKey: true });
+  p = app.problems(); app.hub.close();
+  assert.deepEqual(p.map((x) => `${x.kind}:${x.name}`), ['voice:none']);
+});
