@@ -46,6 +46,7 @@ const venue = {
   start: 'registration',
   groups: [HALLS, EXPO, MORE],
   zones: [],
+  tour: old.tour, // the visitor route drawn as arrows on the floor (taken from the guided tour of the layout); kept as it is
   areas: AREAS.filter((a) => a.group !== 'corridor' || a.c).map((a) => ({ name: a.label || a.name, rect: a.r, color: a.c || '#d9d6cf', group: a.group })),
 };
 for (const [source, z] of PLACES) {
@@ -55,5 +56,8 @@ for (const [source, z] of PLACES) {
   // "about" is the written explanation visitors get in their own language; "aboutLang" is the language it is written in
   venue.zones.push({ ...z, name: kept(z.id, 'name', z.name), rect, color: a.c, about: kept(z.id, 'about', ''), aboutLang: kept(z.id, 'aboutLang', 'en') });
 }
+// rooms are listed, and numbered, in the order visitors walk them: the guided tour of the layout
+const ROUTE = ['registration', 'introduction', 'domain-1', 'domain-2', 'domain-3', 'domain-4', 'domain-5', 'domain-6', 'domain-7', 'central-vistara', 'dhruv-khel', 'nyay-setu', 'multipurpose', 'podcast-1', 'podcast-2', 'rtd', 'vip-lounge', 'main-sabha', 'media-byte'];
+venue.zones.sort((a, b) => (ROUTE.indexOf(a.id) + 1 || 99) - (ROUTE.indexOf(b.id) + 1 || 99));
 fs.writeFileSync(out, JSON.stringify(venue, null, 1));
 console.log('zones', venue.zones.length, 'areas', venue.areas.length);

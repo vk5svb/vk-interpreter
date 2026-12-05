@@ -27,7 +27,7 @@ const CAST = [
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const clients = CAST.map(([room, name, country, lang, lines, kind = 'delegate'], i) => {
   const ws = new WebSocket(site.replace(/^http/, 'ws') + `/ws?venue=&space=${space}`), c = { room, name, kind, ws, lines, granted: null, id: null, send: (o) => ws.send(JSON.stringify(o)) };
-  ws.on('open', () => c.send({ type: 'join', role: kind, pass: kind === 'visitor' ? undefined : pass, name, country, lang, zone: room, charge: kind === 'guide' ? room : undefined, device: `sim-${i}`, avatar: i % 4 === 3 ? ['#2f6fd0', '#c2408f', '#1f8a54'][i % 3] : 'flag' }));
+  ws.on('open', () => c.send({ type: 'join', role: kind, pass: kind === 'visitor' ? undefined : pass, name, country, lang, zone: room, charge: kind === 'guide' ? room : undefined, device: `sim-${i}`, phone: String(8000000000 + i), avatar: i % 4 === 3 ? ['#2f6fd0', '#c2408f', '#1f8a54'][i % 3] : 'flag' }));
   ws.on('message', (d) => { const m = JSON.parse(d.toString()); if (m.type === 'welcome') c.id = m.you.id; if (m.type === 'refused' || m.type === 'ended') { console.error(name, m.msg); process.exit(1); } if (m.type === 'floor' && m.event === 'granted' && c.granted) c.granted(); });
   ws.on('error', (e) => { console.error('Could not connect:', e.message); process.exit(1); });
   return c;
