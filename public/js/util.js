@@ -69,5 +69,6 @@ export function guessLanguage(cfg) {
   const exact = cfg.languages.find((l) => l.id.toLowerCase() === nav) || cfg.languages.find((l) => l.id === base) || (base === 'zh' && cfg.languages.find((l) => l.id === 'zh-CN'));
   return exact ? exact.id : 'en';
 }
+export const firstName = (name) => { const w = String(name || '').trim().split(/\s+/); return (w[0].length <= 4 && w[1] && /\.$/.test(w[0]) ? w.slice(0, 2).join(' ') : w[0]).slice(0, 14); };
 export const speechLocale = (l, country) => (l && ((l.locales && l.locales[(country || '').toUpperCase()]) || l.speech)) || 'en-US';
 export const timeOf = (ts) => new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });

@@ -113,6 +113,12 @@ export class Voice {
     this.#next();
   }
   stop() { this.queue = []; try { this.audio.pause(); } catch { /* ignore */ } if (window.speechSynthesis) speechSynthesis.cancel(); this.busy = false; }
+  /** Plays one sample and reports how it was voiced: 'server', 'device', or null when this device cannot voice the language. */
+  async test(item) {
+    this.unlock(); this.stop();
+    if (item.url) { try { await this.#play(item.url, 1); return 'server'; } catch { /* try the device voice */ } }
+    try { await this.#speak(item, 1); return 'device'; } catch { return null; }
+  }
   pause(on) { this.paused = on; if (on) this.stop(); }
 
   async #next() {
