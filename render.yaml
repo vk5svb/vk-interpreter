@@ -10,13 +10,11 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "22"
+      - key: GEMINI_API_KEY
+        sync: false
       - key: GOOGLE_API_KEY
         sync: false
       - key: SARVAM_API_KEY
         sync: false
-      - key: AZURE_TRANSLATOR_KEY
-        sync: false
-      - key: AZURE_TRANSLATOR_REGION
-        sync: false
-      - key: ADMIN_KEY
+      - key: HOST_KEY
         sync: false
