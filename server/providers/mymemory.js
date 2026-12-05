@@ -28,6 +28,7 @@ export function mymemoryTranslate({ email = '', fetchImpl = fetch, timeout }) {
         if (email) q.set('de', email);
         const j = await call(fetchImpl, `https://api.mymemory.translated.net/get?${q}`, { timeout });
         if (+j.responseStatus !== 200 || !j.responseData) throw new Error(`MyMemory: ${j.responseDetails || j.responseStatus}`);
+        if (/^MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID (SOURCE|TARGET) LANGUAGE/i.test(j.responseData.translatedText || '')) throw new Error('MyMemory: daily free allowance used up or language not supported');
         parts.push(j.responseData.translatedText);
       }
       return parts.join(' ');
