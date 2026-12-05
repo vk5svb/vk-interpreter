@@ -10,7 +10,9 @@
   .qrc{background:#fff;color:#1d1b4b;border:1px solid #ddd;border-radius:14px;padding:12px;text-align:center;break-inside:avoid}
   .qrc img{width:100%;max-width:190px;height:auto;display:block;margin:0 auto}
   .qrc b{display:block;margin-top:6px}
-  .qrc.big{max-width:340px;margin:16px auto 0}
+  .qrc.big{max-width:300px;margin:12px 0 0}
+  .qrs.two{grid-template-columns:repeat(2,minmax(0,300px))}
+  .qrs.two .qrc img{max-width:250px}
   .qrc.big img{max-width:300px}
   .qrc small{color:#555}
   @media print{.noprint{display:none!important}body,.setup{background:#fff!important}}
@@ -20,8 +22,16 @@
 <div class="setup"><main>
   <p class="small noprint"><a href="./">Back to the venue</a></p>
   <h1>Join by QR code</h1>
-  <p class="muted">Scan with a phone camera to open the interpreter. Visitors need no pass. Delegates and guides type the pass after scanning.</p>
-  <div class="qrc big"><img src="/api/qr" alt="QR code to join the venue"><b>Join the venue</b><small id="url"></small></div>
+  <p class="muted">Scan with the phone's camera to open the interpreter in its browser. Nothing has to be installed.</p>
+  <h2 style="margin-top:22px">Visitors</h2>
+  <p class="muted small">No pass needed. Visitors listen and read in their own language. Both codes open the same venue; each shows the tips for that kind of phone.</p>
+  <div class="qrs two">
+    <div class="qrc"><img id="q-android" alt="QR code for visitors with an Android phone"><b>Visitors · Android</b><small>Best in Chrome</small></div>
+    <div class="qrc"><img id="q-ios" alt="QR code for visitors with an iPhone"><b>Visitors · iPhone</b><small>Best in Safari</small></div>
+  </div>
+  <h2 style="margin-top:28px">Delegates and guides</h2>
+  <p class="muted small">They choose Delegate or Guide after scanning and type the pass.</p>
+  <div class="qrc big"><img id="q-all" alt="QR code to join the venue"><b>Join the venue</b><small id="url"></small></div>
   <h2 style="margin-top:28px">One code for each room</h2>
   <p class="muted small">Print these for each room's door. Whoever scans lands in that room.</p>
   <div class="qrs" id="rooms"></div>
@@ -30,7 +40,10 @@
 <script>
 const q = new URLSearchParams(location.search), space = q.get('space');
 const sp = space && space !== 'main' ? `space=${encodeURIComponent(space)}` : '';
-document.querySelector('.big img').src = '/api/qr' + (sp ? '?' + sp : '');
+const qr = (extra) => '/api/qr?' + [extra, sp].filter(Boolean).join('&');
+document.getElementById('q-all').src = qr('');
+document.getElementById('q-android').src = qr('as=visitor&d=android');
+document.getElementById('q-ios').src = qr('as=visitor&d=ios');
 document.getElementById('url').textContent = location.origin;
 fetch('venues/naveed/venue.json').then((r) => r.json()).then((v) => {
   const box = document.getElementById('rooms');

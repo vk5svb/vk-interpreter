@@ -18,11 +18,23 @@
 <!-- on the map: where you are, and how to go elsewhere -->
 <div id="where" class="card">
   <div id="where-text"><span class="lbl">You are in</span><b id="where-name">…</b></div>
-  <button class="btn primary" id="open-rooms">Change room</button>
+  <button class="btn" id="open-rooms">Rooms</button>
+  <button class="btn primary" id="next-room" hidden></button>
 </div>
+<!-- every room in walking order: how many people are in it, and whether its microphone is open -->
+<section id="rooms-card" class="card" aria-label="Rooms">
+  <header><h2>Rooms <span id="rooms-total" class="muted"></span></h2><button class="linkish" id="rooms-fold" aria-expanded="true">Hide</button><button class="x" id="rooms-close" aria-label="Close">×</button></header>
+  <p class="sub" id="rooms-sub">In walking order, following the arrows on the map. Tap a room to go there.</p>
+  <ol id="rooms"></ol>
+  <p class="legend"><svg class="mic on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6.5-3.5a1 1 0 0 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 0 0-2 0 6.5 6.5 0 0 0 5.5 6.4V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.1a6.5 6.5 0 0 0 5.5-6.4z"/><line class="slash" x1="4" y1="3" x2="20" y2="21"/></svg> open to speak <svg class="mic live" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6.5-3.5a1 1 0 0 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 0 0-2 0 6.5 6.5 0 0 0 5.5 6.4V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.1a6.5 6.5 0 0 0 5.5-6.4z"/><line class="slash" x1="4" y1="3" x2="20" y2="21"/></svg> someone is speaking <svg class="mic off" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6.5-3.5a1 1 0 0 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 0 0-2 0 6.5 6.5 0 0 0 5.5 6.4V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.1a6.5 6.5 0 0 0 5.5-6.4z"/><line class="slash" x1="4" y1="3" x2="20" y2="21"/></svg> muted by the guide</p>
+</section>
 <nav id="views" class="card" aria-label="Map view">
   <button data-view="zone" aria-pressed="true">My room</button>
   <button data-view="venue" aria-pressed="false">Whole venue</button>
+  <button data-view="top" aria-pressed="false">Top view</button>
+  <span class="sep"></span>
+  <button id="zoom-out" aria-label="Zoom out" title="Zoom out">−</button>
+  <button id="zoom-in" aria-label="Zoom in" title="Zoom in">+</button>
 </nav>
 
 <!-- the room you are in: who is here, what is being said, and your microphone -->
@@ -32,6 +44,7 @@
       <div><h1 id="room-name">…</h1><p id="room-sub">Connecting…</p></div>
       <div class="me">
         <button id="me-chip" title="Your details, language and sound"><span class="dot" id="me-dot"></span><span id="me-name">Me</span></button>
+        <button class="btn tiny" id="copy-chat" hidden title="Copy everything said in this room, with times">Copy chat</button>
         <button class="btn tiny" id="leave">Leave</button>
       </div>
     </div>
@@ -80,6 +93,8 @@
       <span class="hint" id="j-role-hint"></span></div>
     <label class="field" id="f-pass" hidden><span>Pass</span><input id="j-pass" autocomplete="off" autocapitalize="off" placeholder="The pass given by the organisers"></label>
     <label class="field"><span>Your name</span><input id="j-name" maxlength="40" required autocomplete="name"></label>
+    <label class="field" id="f-phone" hidden><span>Mobile number</span><input id="j-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="For example 98765 43210">
+      <span class="hint">One person, one phone: a number can be in the venue once. It is not shown to anyone and not stored.</span></label>
     <div class="two">
       <label class="field"><span>Country</span><select id="j-country"></select></label>
       <label class="field"><span>Your language</span><select id="j-lang"></select></label>
@@ -88,6 +103,7 @@
     <label class="field" id="f-charge" hidden><span>Room I am in charge of</span><select id="j-charge"></select></label>
     <div class="field"><span>My figure on the map</span><div class="avatars" id="j-avatar"></div></div>
     <div class="row" style="margin-bottom:12px"><button class="btn tiny" type="button" id="test-sound">▶ Test sound</button><span id="test-result"></span></div>
+    <p class="hint" id="j-tip" hidden></p>
     <p class="err" id="join-err" role="alert"></p>
     <button class="btn primary wide" id="join-go" value="go">Enter the venue</button>
     <p class="small muted" style="margin:10px 0 0;text-align:center">AI interpretation can make mistakes. The original words are always shown too.</p>
@@ -101,13 +117,13 @@
   </div>
 </dialog>
 
-<!-- all rooms -->
-<dialog id="rooms-dialog">
+<!-- the conversation, when the device will not copy it by itself -->
+<dialog id="copy-dialog">
   <div class="in">
     <button class="x" data-close aria-label="Close">×</button>
-    <h2>Where do you want to go?</h2>
-    <p class="sub">Every room is open. Walk in, and you hear whoever is talking there in your language.</p>
-    <div id="rooms"></div>
+    <h2>Conversation in this room</h2>
+    <p class="sub">Press and hold inside the box, choose Select all, then Copy.</p>
+    <textarea id="copy-text" rows="12" readonly></textarea>
   </div>
 </dialog>
 
@@ -125,7 +141,7 @@
     <label class="check"><input type="checkbox" id="m-same"><span>I am joining from somewhere else: also read aloud people who speak my language</span></label>
     <label class="check"><input type="checkbox" id="m-orig"><span>Show the original words under each translation</span></label>
     <div id="host-box" hidden>
-      <p class="note">You are an organiser: you have a guide's controls in every room, and you can remove a person. Known limit: a visitor's 3 free entries are counted per browser, so clearing the browser data resets them.</p>
+      <p class="note">You are an organiser: you have a guide's controls in every room, you can remove a person, and your session has no time limit. Known limit: mobile numbers are not checked by SMS, so a visitor who types a different number gets fresh free entries.</p>
       <div class="row"><a class="btn tiny" id="dl-record" href="#">Download the record (CSV)</a><a class="btn tiny" href="setup.html" target="_blank" rel="noopener">Setup check</a><a class="btn tiny" href="join.html" target="_blank" rel="noopener">Join QR codes</a></div>
     </div>
     <div class="actions"><button class="btn" type="button" id="save-mine">Save my transcript</button><button class="btn primary" value="save">Save</button></div>
