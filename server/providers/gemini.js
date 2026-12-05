@@ -51,3 +51,44 @@ export function geminiTranslate({ key, model = '', fetchImpl = fetch, timeout = 
   };
   return self;
 }
+
+/** Wraps raw 16-bit mono PCM in a WAV header so browsers can play it. */
+export function pcmToWav(pcm, rate = 24000) {
+  const h = Buffer.alloc(44);
+  h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(rate, 24); h.writeUInt32LE(rate * 2, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40);
+  const wav = Buffer.concat([h, pcm]); wav.mime = 'audio/wav';
+  return wav;
+}
+export function pickTtsModel(models) {
+  const ok = (models || []).map((m) => String(m.name).replace(/^models\//, '')).map((n) => { const x = n.match(/^gemini-(\d+(?:\.\d+)?)-flash(?:-preview)?-tts(?:-preview)?$/); return x && { n, v: parseFloat(x[1]) }; }).filter(Boolean).sort((a, b) => b.v - a.v);
+  return ok[0] ? ok[0].n : null;
+}
+/**
+ * Gemini voices: one model speaks many languages and works with the same Gemini key as translation.
+ * It is slower than a dedicated voice service and has tight limits on free keys, so it is tried last.
+ */
+export function geminiTts({ key, model = '', voice = 'Kore', fetchImpl = fetch, timeout = 20000 }) {
+  const headers = { 'Content-Type': 'application/json', 'x-goog-api-key': key };
+  const self = {
+    name: 'gemini', model,
+    async init() {
+      const j = await call(fetchImpl, `${BASE}/models?pageSize=1000`, { timeout: 10000, headers });
+      if (!self.model) self.model = pickTtsModel(j.models);
+      if (!self.model) throw new Error('this key has no Gemini speech model');
+      return self.model;
+    },
+    voiceFor: (l) => (l.extra ? null : { name: voice, languageCode: l.tts || l.speech }),
+    async synthesize(text, v) {
+      const j = await call(fetchImpl, `${BASE}/models/${self.model}:generateContent`, {
+        method: 'POST', timeout: Math.max(timeout, 20000), headers,
+        body: JSON.stringify({ contents: [{ parts: [{ text }] }], generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: v.name } } } } }),
+      });
+      const part = ((j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts) || []).find((p) => p.inlineData && p.inlineData.data);
+      if (!part) throw new Error('no audio in reply');
+      const rate = +((part.inlineData.mimeType || '').match(/rate=(\d+)/) || [])[1] || 24000;
+      return pcmToWav(Buffer.from(part.inlineData.data, 'base64'), rate);
+    },
+  };
+  return self;
+}
