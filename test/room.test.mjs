@@ -37,7 +37,7 @@ test('everyone can see each delegate\'s name, country and language', async () =>
   const app = await startApp();
   const a = delegate(app, { name: 'Asha Verma', country: 'in', lang: 'hi' }), b = delegate(app, { name: 'Kenji', country: 'JP', lang: 'ja', role: 'guide' });
   await a.ready; await b.ready;
-  const st = await a.wait((m) => m.type === 'state' && m.people.length === 2);
+  const st = await a.wait((m) => m.type === 'state' && m.people?.length === 2);
   const cards = Object.fromEntries(st.people.map((p) => [p.name, p]));
   assert.deepEqual([cards['Asha Verma'].country, cards['Asha Verma'].lang, cards['Asha Verma'].role], ['IN', 'hi', 'delegate']);
   assert.deepEqual([cards.Kenji.country, cards.Kenji.lang, cards.Kenji.role], ['JP', 'ja', 'guide']);
@@ -76,8 +76,9 @@ test('any room can be entered; you hear the room you are in and can talk to whoe
   a.send({ type: 'say', text: 'मिलकर खुशी हुई', kind: 'text' });
   assert.equal((await b.wait((m) => m.type === 'utterance')).tr, '[kn] मिलकर खुशी हुई');
   await sleep(100); assert.equal(c.of('utterance').length, 1, 'C stayed behind and does not get it');
-  const st = await c.wait((m) => m.type === 'state' && m.people.filter((p) => p.zone === 'central-vistara').length === 2);
-  assert.ok(st, 'everyone sees who is in which room');
+  const st = await c.wait((m) => m.type === 'state' && m.rooms?.['central-vistara']?.n === 2 && m.rooms.registration.n === 1);
+  assert.ok(st, 'everyone sees how many people are in which room');
+  assert.ok(await a.wait((m) => m.type === 'state' && m.people?.length === 2 && m.people.every((p) => p.zone === 'central-vistara')), 'and the people of the room they are in');
   b.send({ type: 'move', zone: 'no-such-room' }); await sleep(80); assert.equal(b.of('moved').length, 4);
   await app.stop();
 });
@@ -127,10 +128,11 @@ test('one speaker at a time in a room; the next in line follows', async () => {
   assert.equal((await b.wait((m) => m.type === 'utterance')).kind, 'voice');
   a.send({ type: 'floor', action: 'release' });
   assert.equal((await b.wait((m) => m.type === 'floor' && m.event === 'granted')).event, 'granted');
-  assert.ok(await a.wait((m) => m.type === 'state' && m.floors.registration && m.floors.registration.speaker === b.me.id));
+  assert.ok(await a.wait((m) => m.type === 'state' && m.floors?.registration?.speaker === b.me.id));
   // a speaker who walks away frees the microphone
   b.send({ type: 'move', zone: 'rtd' });
-  assert.ok(await a.wait((m) => m.type === 'state' && !m.floors.registration && m.people.some((p) => p.zone === 'rtd')));
+  assert.ok(await a.wait((m) => m.type === 'state' && m.people && !m.floors.registration && !m.people.some((p) => p.id === b.me.id)), 'the room B left sees the microphone free and B gone');
+  assert.ok(await a.wait((m) => m.type === 'state' && m.rooms?.rtd?.n === 1), 'and everyone sees one person in the round table room');
   await app.stop();
 });
 
@@ -274,17 +276,17 @@ test('a guide in charge: speaks first, mutes the room, sees raised hands, allows
   // mute everyone
   g.send({ type: 'guide', action: 'mute-all', on: true });
   assert.match((await b.wait((m) => m.type === 'notice')).msg, /muted the room/);
-  const muted = await b.wait((m) => m.type === 'state' && m.rooms['domain-2']?.muteAll);
+  const muted = await b.wait((m) => m.type === 'state' && m.rooms?.['domain-2']?.muteAll);
   assert.equal(muted.people.find((p) => p.id === b.me.id).can, false); assert.equal(muted.people.find((p) => p.id === g.me.id).can, true);
   b.send({ type: 'say', text: 'interrupting', kind: 'text' }); assert.equal((await b.wait((m) => m.type === 'error')).code, 'muted');
   b.send({ type: 'floor', action: 'request' }); await b.wait(() => b.of('error').length === 2);
   // B raises a hand: everyone in the venue can see it
   b.send({ type: 'hand', up: true });
-  for (const who of [g, a, v]) assert.ok(await who.wait((m) => m.type === 'state' && m.people.find((p) => p.id === b.me.id)?.hand === true));
+  for (const who of [g, a, v]) assert.ok(await who.wait((m) => m.type === 'state' && m.people?.find((p) => p.id === b.me.id)?.hand === true));
   // the guide allows B only
   g.send({ type: 'guide', action: 'allow', target: b.me.id });
   assert.match((await b.wait((m) => m.type === 'notice' && /allowed/.test(m.msg))).msg, /Tap Speak/);
-  const allowed = await a.wait((m) => m.type === 'state' && m.people.find((p) => p.id === b.me.id)?.can === true);
+  const allowed = await a.wait((m) => m.type === 'state' && m.people?.find((p) => p.id === b.me.id)?.can === true);
   assert.equal(allowed.people.find((p) => p.id === b.me.id).hand, undefined, 'the hand goes down'); assert.equal(allowed.people.find((p) => p.id === a.me.id).can, false, 'A is still muted');
   g.send({ type: 'floor', action: 'release' });
   b.send({ type: 'floor', action: 'request' }); await b.wait((m) => m.type === 'floor' && m.event === 'granted');
@@ -295,7 +297,7 @@ test('a guide in charge: speaks first, mutes the room, sees raised hands, allows
   await sleep(3100); b.send({ type: 'say', text: 'still talking', kind: 'text' }); await b.wait(() => b.of('error').length === 3);
   // unmute the room: everyone can speak again and hands are cleared
   g.send({ type: 'guide', action: 'mute-all', on: false });
-  await a.wait((m) => m.type === 'state' && !m.rooms['domain-2'] && m.people.find((p) => p.id === a.me.id).can === true);
+  await a.wait((m) => m.type === 'state' && m.rooms && !m.rooms['domain-2'].muteAll && m.people?.find((p) => p.id === a.me.id).can === true);
   a.send({ type: 'say', text: 'धन्यवाद', kind: 'text' }); assert.equal((await g.wait((m) => m.type === 'utterance' && m.from === a.me.id)).tr, '[ta] धन्यवाद');
   await app.stop();
 });
@@ -310,27 +312,27 @@ test('a guide controls only their own room; a muted room opens again when its gu
   d.send({ type: 'guide', action: 'mute-all', on: true }); assert.equal((await d.wait((m) => m.type === 'error')).code, 'forbidden');
   // G2 takes charge of the round table from where they stand
   g2.send({ type: 'guide', action: 'charge', zone: 'rtd' });
-  assert.ok(await d.wait((m) => m.type === 'state' && m.people.find((p) => p.id === g2.me.id)?.charge === 'rtd' && m.people.find((p) => p.id === g2.me.id).zone === 'rtd'));
+  assert.ok(await d.wait((m) => m.type === 'state' && m.rooms?.rtd?.n === 1 && m.rooms.rtd.guides?.includes('G2')), 'everyone sees the round table has a guide and one person');
   // a guide visiting another guide's room can still speak there, even when it is muted
-  g1.send({ type: 'guide', action: 'mute-all', on: true }); await d.wait((m) => m.type === 'state' && m.rooms['domain-1']);
+  g1.send({ type: 'guide', action: 'mute-all', on: true }); await d.wait((m) => m.type === 'state' && m.rooms?.['domain-1']?.muteAll);
   g2.send({ type: 'move', zone: 'domain-1' }); await g2.wait((m) => m.type === 'moved' && m.zone === 'domain-1');
   g2.send({ type: 'say', text: 'hello from another guide', kind: 'text' }); assert.ok(await d.wait((m) => m.type === 'utterance'));
   // G1 leaves the venue: nobody could unmute the room, so it opens by itself
   g1.send({ type: 'leave' }); await g1.wait((m) => m.type === 'left');
   app.hub.get('naveed.main').tick(Date.now());
   assert.match((await d.wait((m) => m.type === 'notice' && /guide has left/.test(m.msg))).msg, /speak again/);
-  assert.ok(await d.wait((m) => m.type === 'state' && !m.rooms['domain-1'] && !m.people.some((p) => p.id === g1.me.id)));
+  assert.ok(await d.wait((m) => m.type === 'state' && m.rooms && !m.rooms['domain-1'].muteAll && !m.rooms['domain-1'].guides));
   await app.stop();
 });
 
 test('a visitor has three free entries a day; after that any guide can let them in, each time', async () => {
   const app = await startApp();
   const g = delegate(app, { name: 'Guide', lang: 'en', role: 'guide', charge: 'rtd' }); await g.ready;
-  const come = () => delegate(app, { name: 'Vis', country: 'TH', lang: 'th', role: 'visitor', device: 'phone-1' });
+  const come = () => delegate(app, { name: 'Vis', country: 'TH', lang: 'th', role: 'visitor', device: 'phone-1', phone: '98765 43210' });
   for (let i = 1; i <= 3; i++) { const v = come(); const w = await v.ready; assert.equal(w.type, 'welcome'); assert.deepEqual(w.visits, { used: i, free: 3 }); v.send({ type: 'leave' }); await v.wait((m) => m.type === 'left'); }
   // fourth time: held at the door, and every guide sees the request
   const v4 = come(); const hold = await v4.ready; assert.equal(hold.type, 'waiting'); assert.equal(hold.guides, 1); assert.match(hold.msg, /3 free entries/);
-  const st = await g.wait((m) => m.type === 'state' && m.requests.length === 1); assert.equal(st.requests[0].name, 'Vis'); assert.equal(st.requests[0].lang, 'th');
+  const st = await g.wait((m) => m.type === 'state' && m.requests?.length === 1); assert.equal(st.requests[0].name, 'Vis'); assert.equal(st.requests[0].lang, 'th');
   assert.ok(!st.people.some((p) => p.name === 'Vis'), 'not in the venue while waiting');
   g.send({ type: 'guide', action: 'admit', request: st.requests[0].id });
   const inside = await v4.wait((m) => m.type === 'welcome'); assert.equal(inside.you.role, 'visitor');
@@ -338,13 +340,13 @@ test('a visitor has three free entries a day; after that any guide can let them 
   v4.send({ type: 'leave' }); await v4.wait((m) => m.type === 'left');
   // fifth time needs permission again; this time the guide says no
   const v5 = come(); assert.equal((await v5.ready).type, 'waiting');
-  const st2 = await g.wait((m) => m.type === 'state' && m.requests.length === 1 && m.requests[0].id !== st.requests[0].id);
+  const st2 = await g.wait((m) => m.type === 'state' && m.requests?.length === 1 && m.requests[0].id !== st.requests[0].id);
   g.send({ type: 'guide', action: 'decline', request: st2.requests[0].id });
   assert.equal((await v5.wait((m) => m.type === 'refused')).type, 'refused');
   // another visitor's phone is not affected, a delegate is never counted, and a delegate cannot admit anyone
   assert.equal((await delegate(app, { name: 'Other', lang: 'ja', role: 'visitor', device: 'phone-2' }).ready).type, 'welcome');
   const d = delegate(app, { name: 'Del', lang: 'hi', device: 'phone-1' }); assert.equal((await d.ready).type, 'welcome');
-  const v6 = come(); await v6.ready; const st3 = await g.wait((m) => m.type === 'state' && m.requests.length === 1 && m.requests[0].id !== st2.requests[0].id);
+  const v6 = come(); await v6.ready; const st3 = await g.wait((m) => m.type === 'state' && m.requests?.length === 1 && m.requests[0].id !== st2.requests[0].id);
   d.send({ type: 'guide', action: 'admit', request: st3.requests[0].id }); assert.equal((await d.wait((m) => m.type === 'error')).code, 'forbidden');
   await v6.close(); await sleep(80); assert.equal(app.hub.get('naveed.main').requests.size, 0, 'a visitor who gives up waiting is taken off the list');
   await app.stop();
@@ -354,14 +356,14 @@ test('leaving takes you out at once; avatars are a flag, a colour, or the langua
   const app = await startApp();
   const a = delegate(app, { name: 'A', country: 'IN', lang: 'hi' }), b = delegate(app, { name: 'B', country: 'JP', lang: 'ja', avatar: '#2F6FD0' }), c = delegate(app, { name: 'C', lang: 'kn', avatar: 'flag' }), e = delegate(app, { name: 'E', country: 'KE', lang: 'sw', avatar: 'javascript:alert(1)' });
   await a.ready; await b.ready; await c.ready; await e.ready;
-  const st = await a.wait((m) => m.type === 'state' && m.people.length === 4), av = Object.fromEntries(st.people.map((p) => [p.name, p.avatar]));
+  const st = await a.wait((m) => m.type === 'state' && m.people?.length === 4), av = Object.fromEntries(st.people.map((p) => [p.name, p.avatar]));
   assert.deepEqual(av, { A: 'flag', B: '#2f6fd0', C: 'lang', E: 'flag' });
-  b.send({ type: 'prefs', avatar: 'flag' }); assert.ok(await a.wait((m) => m.type === 'state' && m.people.find((p) => p.name === 'B')?.avatar === 'flag'));
+  b.send({ type: 'prefs', avatar: 'flag' }); assert.ok(await a.wait((m) => m.type === 'state' && m.people?.find((p) => p.name === 'B')?.avatar === 'flag'));
   const seatB = st.people.find((p) => p.name === 'B').seat;
   b.send({ type: 'leave' }); await b.wait((m) => m.type === 'left');
-  assert.ok(await a.wait((m) => m.type === 'state' && m.people.length === 3 && !m.people.some((p) => p.name === 'B')));
+  assert.ok(await a.wait((m) => m.type === 'state' && m.people?.length === 3 && !m.people.some((p) => p.name === 'B')));
   const f = delegate(app, { name: 'F', lang: 'ta' }); await f.ready;
-  assert.deepEqual((await a.wait((m) => m.type === 'state' && m.people.some((p) => p.name === 'F'))).people.find((p) => p.name === 'F').seat, seatB, 'the place is free for the next person');
+  assert.deepEqual((await a.wait((m) => m.type === 'state' && m.people?.some((p) => p.name === 'F'))).people.find((p) => p.name === 'F').seat, seatB, 'the place is free for the next person');
   await app.stop();
 });
 
@@ -456,4 +458,83 @@ test('the record of what was said survives a restart, translations included', as
   const c = delegate(app, { name: 'Chen', lang: 'th' }); const w = await c.ready;
   assert.equal(w.history.length, 1, 'someone entering the room after the restart sees the recent line'); assert.equal(w.history[0].tr, '[th] नमस्ते');
   await app.stop(); fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('one person, one phone: a mobile number is needed, can be in the venue once, and is never stored', async () => {
+  const fs = await import('node:fs'), os = await import('node:os'), path = await import('node:path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sabha-')), app = await startApp({ dataDir: dir });
+  const none = delegate(app, { name: 'NoPhone', phone: '' }); assert.equal((await none.ready).code, 'phone');
+  const bad = delegate(app, { name: 'Bad', phone: '12ab' }); assert.equal((await bad.ready).type, 'refused');
+  const a = delegate(app, { name: 'Asha', phone: '+91 98765 43210', device: 'phone-A' }); assert.equal((await a.ready).type, 'welcome');
+  // the same number written differently, from another phone: refused while the first is inside
+  const twin = delegate(app, { name: 'Twin', phone: '098765-43210', device: 'phone-B' }); const r = await twin.ready;
+  assert.equal(r.type, 'refused'); assert.match(r.msg, /already in the venue/);
+  // from the same phone (say the page was closed): the earlier entry is replaced, not doubled
+  const again = delegate(app, { name: 'Asha', phone: '9876543210', device: 'phone-A' }); assert.equal((await again.ready).type, 'welcome');
+  await sleep(80); assert.equal(app.hub.get('naveed.main').countOnline(), 1);
+  // once she leaves, the number is free for another phone
+  again.send({ type: 'leave' }); await again.wait((m) => m.type === 'left');
+  const later = delegate(app, { name: 'Asha', phone: '9876543210', device: 'phone-B' }); assert.equal((await later.ready).type, 'welcome');
+  await app.stop();
+  const saved = fs.readFileSync(path.join(dir, 'state.json'), 'utf8'); assert.ok(!saved.includes('9876543210'), 'only a fingerprint of the number is kept'); assert.match(saved, /"phone":"ph-/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('each session lasts two and a half hours: a reminder five minutes before, then back to the welcome screen', async () => {
+  const app = await startApp(), room = app.hub.get('naveed.main');
+  const d = delegate(app, { name: 'Dev', lang: 'hi' }), h = delegate(app, { name: 'Host', lang: 'en', key: 'host-secret' });
+  const w = await d.ready, wh = await h.ready;
+  assert.ok(Math.abs(w.you.until - Date.now() - 150 * 60e3) < 5000, 'the welcome says when the session ends'); assert.equal(wh.you.until, undefined, 'organisers have no limit');
+  room.tick(Date.now() + 146 * 60e3);
+  assert.match((await d.wait((m) => m.type === 'notice')).msg, /ends in 4 minutes/);
+  room.tick(Date.now() + 151 * 60e3);
+  assert.match((await d.wait((m) => m.type === 'left')).msg, /2 hours 30 minutes has ended/);
+  await sleep(50); assert.equal(room.people.has(d.me.id), false); assert.equal(room.people.has(h.me.id), true);
+  await app.stop();
+});
+
+test('a delegate or guide can copy the whole conversation of their room, with times; a visitor cannot', async () => {
+  const app = await startApp();
+  const g = delegate(app, { name: 'Guru', lang: 'en', role: 'guide', charge: 'domain-1' }), d = delegate(app, { name: 'Dev', lang: 'hi', zone: 'domain-1' }), v = delegate(app, { name: 'Vis', lang: 'th', role: 'visitor', zone: 'domain-1' }), far = delegate(app, { name: 'Far', lang: 'hi' });
+  await g.ready; await d.ready; await v.ready; await far.ready;
+  g.send({ type: 'say', text: 'Welcome to the first domain', kind: 'text' }); await d.wait((m) => m.type === 'utterance' && m.tr);
+  far.send({ type: 'say', text: 'said in another room', kind: 'text' }); await sleep(60);
+  const t = (await app.api(`/api/thread/naveed.main?pid=${d.me.id}&token=${d.me.token}`)).body;
+  assert.equal(t.room, 'Domain 1'); assert.equal(t.lines.length, 1);
+  assert.equal(t.lines[0].tr, '[hi] Welcome to the first domain'); assert.equal(t.lines[0].text, 'Welcome to the first domain'); assert.equal(t.lines[0].name, 'Guru'); assert.ok(Math.abs(t.lines[0].ts - Date.now()) < 5000);
+  assert.equal((await app.api(`/api/thread/naveed.main?pid=${v.me.id}&token=${v.me.token}`)).status, 403);
+  assert.equal((await app.api(`/api/thread/naveed.main?pid=${d.me.id}&token=wrong`)).status, 403);
+  await app.stop();
+});
+
+test('built for a crowd: everyone gets the numbers of every room, and the people only of their own room, at most 80 of them', async () => {
+  const app = await startApp(), room = app.hub.get('naveed.main');
+  const g = delegate(app, { name: 'Guru', lang: 'en', role: 'guide', charge: 'main-sabha' }), far = delegate(app, { name: 'Far', lang: 'hi' });
+  await g.ready; await far.ready;
+  const crowd = Array.from({ length: 95 }, (_, i) => delegate(app, { name: `V${i}`, lang: i % 2 ? 'th' : 'ja', role: 'visitor', zone: 'main-sabha' }));
+  await Promise.all(crowd.map((c) => c.ready));
+  const last = crowd.at(-1);
+  const st = await far.wait((m) => m.type === 'state' && m.rooms?.['main-sabha']?.n === 96, 4000);
+  assert.deepEqual(st.rooms['main-sabha'].guides, ['Guru']); assert.equal(st.rooms.registration.n, 1);
+  assert.ok(far.of('state').every((m) => !m.people || m.people.every((p) => p.zone === 'registration')), 'someone in another room is never sent the crowd');
+  const mine = last.of('welcome')[0].state;
+  assert.equal(mine.people.length, 80); assert.equal(mine.people[0].name, 'Guru', 'the guide is listed first'); assert.equal(mine.you.id, last.me.id, 'and each person always gets their own card');
+  // one phrase reaches all 96, translated once per language
+  const calls = app.provider.calls.length;
+  g.send({ type: 'say', text: 'Welcome everyone', kind: 'text' });
+  await Promise.all(crowd.map((c) => c.wait((m) => m.type === 'utterance' && m.tr, 4000)));
+  assert.equal(app.provider.calls.length - calls, 2, 'two languages in the room, two translations');
+  // the guide mutes the hall: the list of rooms shows it to people elsewhere
+  g.send({ type: 'guide', action: 'mute-all', on: true });
+  assert.ok(await far.wait((m) => m.type === 'state' && m.rooms?.['main-sabha']?.muteAll));
+  assert.equal(room.countOnline(), 97);
+  await app.stop();
+});
+
+test('QR codes for visitors: one for Android, one for iPhone, both open the venue with Visitor chosen', async () => {
+  const app = await startApp();
+  const a = await app.api('/api/qr?as=visitor&d=android'), i = await app.api('/api/qr?as=visitor&d=ios'), x = await app.api('/api/qr?as=admin&d=windows');
+  assert.equal(a.res.headers.get('x-join-url'), `${app.base}/?as=visitor&d=android`); assert.equal(i.res.headers.get('x-join-url'), `${app.base}/?as=visitor&d=ios`);
+  assert.equal(x.res.headers.get('x-join-url'), `${app.base}/`); assert.notEqual(a.body, i.body);
+  await app.stop();
 });

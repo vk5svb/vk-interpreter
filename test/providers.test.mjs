@@ -167,3 +167,36 @@ test('Gemini voices: picks the speech model, returns playable WAV', async () => 
   assert.equal(c.json.contents[0].parts[0].text, 'ನಮಸ್ಕಾರ'); assert.equal(pcmToWav(Buffer.alloc(0), 16000).readUInt32LE(24), 16000);
   await assert.rejects(geminiTts({ key: 'k', fetchImpl: recorder(() => ({ body: { models: models.slice(2, 3) } })) }).init(), /no Gemini speech model/);
 });
+
+test('mixed languages (Hinglish, Kanglish, English from someone who chose Kannada) go to the engine that understands them', async () => {
+  const { looksMixed } = await import('../server/translate.js');
+  assert.equal(looksMixed('मुझे यह बहुत अच्छा लगा', lang('hi')), false, 'plain Hindi');
+  assert.equal(looksMixed('mujhe yeh exhibition bahut accha laga', lang('hi')), true, 'Hindi typed in Latin letters with English words');
+  assert.equal(looksMixed('यह presentation बहुत interesting थी', lang('hi')), true, 'Hindi with English words');
+  assert.equal(looksMixed('This is very nice', lang('kn')), true, 'English from someone who chose Kannada');
+  assert.equal(looksMixed('This is very nice', lang('en')), false, 'plain English');
+  assert.equal(looksMixed('यह बहुत अच्छा है', lang('en')), true, 'Hindi from someone who chose English');
+  const seen = [];
+  const engine = (name, mixed) => ({ name, mixed, async init() {}, supports: () => true, async translate(text, src, tgt, o) { seen.push([name, !!(o && o.mixed)]); return `${name}:${tgt.id}`; } });
+  const t = new Translator([engine('sarvam', 'no'), engine('google'), engine('gemini', 'good')], { log: quiet }); await t.init();
+  assert.equal((await t.translate('मुझे यह बहुत अच्छा लगा', 'hi', 'kn')).provider, 'sarvam', 'pure Hindi keeps the usual order');
+  assert.equal((await t.translate('mujhe yeh exhibition bahut accha laga', 'hi', 'kn')).provider, 'gemini', 'Hinglish goes to Gemini first');
+  assert.deepEqual(seen.at(-1), ['gemini', true]);
+  // without Gemini, Google is used and is not told a source language, so it detects the real one
+  const f = recorder(() => ({ body: { data: { translations: [{ translatedText: 'ok' }] } } }));
+  const g = googleTranslate({ key: 'k', fetchImpl: f });
+  await g.translate('naanu office ge hogta idini', lang('kn'), lang('hi'), { mixed: true });
+  assert.deepEqual(f.calls.at(-1).json, { q: ['naanu office ge hogta idini'], target: 'hi', format: 'text' });
+  const t2 = new Translator([engine('sarvam', 'no'), engine('google')], { log: quiet }); await t2.init();
+  assert.equal((await t2.translate('naanu office ge hogta idini', 'kn', 'hi')).provider, 'google');
+});
+
+test('Gemini listens for browsers that have no recogniser (iPhone browsers other than Safari): WAV in, words out', async () => {
+  const { geminiStt } = await import('../server/providers/gemini.js');
+  const f = recorder((url) => url.includes('/models?') ? { body: { models: [{ name: 'models/gemini-2.5-flash', supportedGenerationMethods: ['generateContent'] }] } } : { body: { candidates: [{ content: { parts: [{ text: '"नमस्ते everyone"' }] } }] } });
+  const s = geminiStt({ key: 'k', fetchImpl: f });
+  assert.equal(await s.recognize(Buffer.from('RIFFdata'), 'audio/wav', lang('hi')), 'नमस्ते everyone');
+  const c = f.calls.at(-1); assert.match(c.url, /gemini-2\.5-flash:generateContent$/); assert.equal(c.headers['x-goog-api-key'], 'k');
+  assert.equal(c.json.contents[0].parts[1].inlineData.mimeType, 'audio/wav'); assert.match(c.json.contents[0].parts[0].text, /Hindi/);
+  await assert.rejects(s.recognize(Buffer.from('x'), 'video/quicktime', lang('hi')), /not supported/);
+});

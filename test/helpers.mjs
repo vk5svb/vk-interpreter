@@ -6,6 +6,7 @@ import { mockTranslate } from '../server/providers/mock.js';
 import { cfg } from '../server/config.js';
 
 const quiet = { info() {}, warn() {}, log() {} };
+let phones = 0;
 export async function startApp({ provider = mockTranslate(), tts = [], hostKey = 'host-secret', dataDir = null } = {}) {
   cfg.hostKey = hostKey;
   const translator = new Translator([provider], { log: quiet }), speech = new Speech({ tts, log: quiet });
@@ -31,9 +32,17 @@ export function delegate(app, join, space = 'main') {
     of: (type) => got.filter((m) => m.type === type),
     close: () => new Promise((r) => { ws.once('close', r); ws.close(); }),
   };
-  ws.on('message', (data) => { const m = JSON.parse(data.toString()); got.push(m); for (const w of waiters.slice()) if (w.test(m)) { waiters.splice(waiters.indexOf(w), 1); w.res(m); } });
+  // The server sends a room's people in full on arrival and as changes afterwards. Tests read the merged list as m.people.
+  let roomNow = [];
+  const merge = (m) => {
+    const st = m.type === 'welcome' ? m.state : m.type === 'state' ? m : null; if (!st) return;
+    if (st.people) roomNow = st.people.slice();
+    else if (st.up || st.gone) { roomNow = roomNow.filter((p) => !(st.gone || []).includes(p.id)); for (const c of st.up || []) { const i = roomNow.findIndex((p) => p.id === c.id); if (i >= 0) roomNow[i] = c; else roomNow.push(c); } st.people = roomNow.slice(); }
+  };
+  ws.on('message', (data) => { const m = JSON.parse(data.toString()); merge(m); got.push(m); for (const w of waiters.slice()) if (w.test(m)) { waiters.splice(waiters.indexOf(w), 1); w.res(m); } });
   // unless a test says otherwise, people enter as delegates with the right pass
   const who = { role: 'delegate', ...join }; if (who.role !== 'visitor' && who.pass === undefined) who.pass = 'Jai Jinendra';
+  if (who.phone === undefined) who.phone = String(9000000000 + (++phones)); // everyone has their own mobile number unless a test says otherwise
   d.ready = new Promise((res, rej) => { ws.once('open', () => { d.send({ type: 'join', ...who }); d.wait((m) => m.type === 'welcome' || m.type === 'refused' || m.type === 'waiting').then((m) => { if (m.type === 'welcome') d.me = m.you; res(m); }, rej); }); ws.once('error', rej); });
   return d;
 }
