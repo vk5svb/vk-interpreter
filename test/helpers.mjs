@@ -6,10 +6,10 @@ import { mockTranslate } from '../server/providers/mock.js';
 import { cfg } from '../server/config.js';
 
 const quiet = { info() {}, warn() {}, log() {} };
-export async function startApp({ provider = mockTranslate(), tts = [], hostKey = 'host-secret' } = {}) {
+export async function startApp({ provider = mockTranslate(), tts = [], hostKey = 'host-secret', dataDir = null } = {}) {
   cfg.hostKey = hostKey;
   const translator = new Translator([provider], { log: quiet }), speech = new Speech({ tts, log: quiet });
-  const app = await createApp({ engines: { translator, speech }, log: quiet });
+  const app = await createApp({ engines: { translator, speech }, log: quiet, dataDir });
   await new Promise((r) => app.server.listen(0, r));
   const port = app.server.address().port, base = `http://127.0.0.1:${port}`;
   const api = async (path, opts) => { const r = await fetch(base + path, opts); return { status: r.status, body: r.headers.get('content-type')?.includes('json') ? await r.json() : await r.text(), res: r }; };
@@ -32,7 +32,9 @@ export function delegate(app, join, space = 'main') {
     close: () => new Promise((r) => { ws.once('close', r); ws.close(); }),
   };
   ws.on('message', (data) => { const m = JSON.parse(data.toString()); got.push(m); for (const w of waiters.slice()) if (w.test(m)) { waiters.splice(waiters.indexOf(w), 1); w.res(m); } });
-  d.ready = new Promise((res, rej) => { ws.once('open', () => { d.send({ type: 'join', ...join }); d.wait((m) => m.type === 'welcome' || m.type === 'refused').then((m) => { if (m.type === 'welcome') d.me = m.you; res(m); }, rej); }); ws.once('error', rej); });
+  // unless a test says otherwise, people enter as delegates with the right pass
+  const who = { role: 'delegate', ...join }; if (who.role !== 'visitor' && who.pass === undefined) who.pass = 'Jai Jinendra';
+  d.ready = new Promise((res, rej) => { ws.once('open', () => { d.send({ type: 'join', ...who }); d.wait((m) => m.type === 'welcome' || m.type === 'refused' || m.type === 'waiting').then((m) => { if (m.type === 'welcome') d.me = m.you; res(m); }, rej); }); ws.once('error', rej); });
   return d;
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

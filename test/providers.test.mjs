@@ -152,3 +152,18 @@ test('a rejected Google key is reported with the reason and a fix, not silently 
   p = app.problems(); app.hub.close();
   assert.deepEqual(p.map((x) => `${x.kind}:${x.name}`), ['voice:none']);
 });
+
+test('Gemini voices: picks the speech model, returns playable WAV', async () => {
+  const { geminiTts, pickTtsModel, pcmToWav } = await import('../server/providers/gemini.js');
+  const models = [{ name: 'models/gemini-3.1-flash-tts-preview' }, { name: 'models/gemini-2.5-flash-preview-tts' }, { name: 'models/gemini-3.5-flash-lite' }, { name: 'models/gemini-2.5-pro-preview-tts' }];
+  assert.equal(pickTtsModel(models), 'gemini-3.1-flash-tts-preview'); assert.equal(pickTtsModel(models.slice(1)), 'gemini-2.5-flash-preview-tts'); assert.equal(pickTtsModel(models.slice(2, 3)), null);
+  const pcm = Buffer.from([1, 2, 3, 4, 5, 6]);
+  const f = recorder((url) => url.includes(':generateContent') ? { body: { candidates: [{ content: { parts: [{ inlineData: { mimeType: 'audio/L16;codec=pcm;rate=24000', data: pcm.toString('base64') } }] } }] } } : { body: { models } });
+  const t = geminiTts({ key: 'AIza', fetchImpl: f }); assert.equal(await t.init(), 'gemini-3.1-flash-tts-preview');
+  assert.deepEqual(t.voiceFor(lang('kn')), { name: 'Kore', languageCode: 'kn-IN' }); assert.ok(t.voiceFor(lang('th')));
+  const wav = await t.synthesize('ನಮಸ್ಕಾರ', t.voiceFor(lang('kn')));
+  assert.equal(wav.mime, 'audio/wav'); assert.equal(wav.toString('ascii', 0, 4), 'RIFF'); assert.equal(wav.toString('ascii', 8, 12), 'WAVE'); assert.equal(wav.readUInt32LE(24), 24000); assert.equal(wav.readUInt32LE(40), 6); assert.deepEqual([...wav.subarray(44)], [...pcm]);
+  const c = f.calls.at(-1); assert.match(c.url, /gemini-3\.1-flash-tts-preview:generateContent$/); assert.deepEqual(c.json.generationConfig, { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } } });
+  assert.equal(c.json.contents[0].parts[0].text, 'ನಮಸ್ಕಾರ'); assert.equal(pcmToWav(Buffer.alloc(0), 16000).readUInt32LE(24), 16000);
+  await assert.rejects(geminiTts({ key: 'k', fetchImpl: recorder(() => ({ body: { models: models.slice(2, 3) } })) }).init(), /no Gemini speech model/);
+});
