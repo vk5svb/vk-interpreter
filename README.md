@@ -7,7 +7,7 @@ else in their own language, and everyone else reads and hears them in theirs.
 A Thai delegate who meets six people speaking six different languages follows all six in Thai.
 When the Thai delegate answers, each of the six gets it in their own language.
 
-![A guide's view of their room: the room is muted and a delegate has raised a hand (test mode)](docs/screenshot.png)
+![The venue with the list of rooms in walking order, people in each room, microphone signs and the route arrows (test mode)](docs/screenshot.png)
 
 The first venue is the Freedom Park dome, Bengaluru (VK 5.0, Naveed layout), taken from
 [dome-layout](https://dome-layout.vercel.app/naveed/). Other venues can be added as a folder.
@@ -95,9 +95,11 @@ A free instance sleeps after 15 minutes with nobody connected, can restart at an
 ## For organisers
 
 - **Organiser link.** Open the app as `https://your-address/?host=YOUR_HOST_KEY`. An organiser has a guide's controls in every room, can remove a person, and can download the full record (CSV, originals plus every translation) from their own card.
-- **Visitor entries** are counted per browser, per day (`VISITOR_FREE_ENTRIES`, default 3), and the count survives a server restart. **Known limit:** there are no accounts, so someone who clears their browser data starts again. Treat it as a courtesy limit, not a lock. (A real lock needs one signed QR pass per visitor, handed out at registration.)
+- **One person, one phone.** Everyone types a mobile number on the welcome screen (`REQUIRE_PHONE=off` to drop this). A number can be in the venue once: a second phone with the same number is refused until the first leaves. A visitor's free entries (`VISITOR_FREE_ENTRIES`, default 3 a day) are counted against the number, so clearing the browser no longer resets them. Only a fingerprint of the number is kept, never the number itself, and nobody sees it. **Known limit:** numbers are not checked by SMS, so someone can type a different number. A real lock needs a one-time code by SMS (a paid SMS service) or a signed pass handed out at registration. (Limiting by IP address would not work: everyone on the venue's Wi-Fi shares one address.)
+- **Session length.** Each person's visit lasts `SESSION_MINUTES` (default 150, that is 2.5 hours; `0` = no limit). They get a reminder five minutes before and are then returned to the welcome screen, from where they can enter again (for a visitor that uses one more entry). Organisers have no limit.
 - **Explanations of the seven domains.** Put the text in `public/venues/naveed/venue.json`: each room has `name`, `about` (the text) and `aboutLang` (the language it is written in, for example `"en"` or `"hi"`). Rename "Domain 1" to the real name there too. The room's guide can also write a text in the app, but that is kept only until the server restarts.
-- **QR codes.** Open `/join.html` for a printable page: one code to join the venue and one for each room's door (a scan lands in that room). Set `PUBLIC_URL` to the address people should open if the server sits behind another domain. Single codes: `/api/qr` and `/api/qr?room=domain-3`.
+- **QR codes.** Open `/join.html` for a printable page: two codes for visitors (Android and iPhone; both open the same venue with Visitor chosen, each with that phone's tips), one for delegates and guides, and one for each room's door (a scan lands in that room). Nothing is installed: the codes open the web page. Set `PUBLIC_URL` to the address people should open if the server sits behind another domain.
+- **Copy the conversation.** Delegates and guides have a Copy chat button: everything said in the room they are in, with date and time, in their language with the original under it.
 - **A separate copy of the venue** for a rehearsal or a second event: `https://your-address/?space=rehearsal`. People in it do not see or hear the main venue.
 - **Earphones for everyone** in the hall, or the next microphone picks up the translated voice.
 
@@ -124,9 +126,17 @@ Coordinates are metres on the floor: `rect` is `[x0, z0, x1, z1]`. `seatRect` li
 stand, `focus` is the point they gather around, `spacing` the gap between them. Without a model
 the rooms are drawn as coloured floors. Open it with `?venue=<id>` or set `DEFAULT_VENUE`.
 
+## Mixed languages, the route, and crowds
+
+- **Mixed speech.** People rarely speak purely the language they chose: Hinglish, Kanglish, Tanglish, English words in a Hindi sentence, Hindi typed in Latin letters, or plain English from someone who chose Kannada. The server spots this from the letters and sends such lines to Gemini first (it is told to understand the sentence as a whole); Google and Azure are then asked to detect the language themselves instead of trusting the chosen one. Best results need a Gemini key.
+- **The route.** Rooms are listed and numbered in the order of the layout's guided tour (Registration, Introduction, the seven domains, Central Vistara, Dhruv Khel, Nyay Setu, then the rest), orange arrows on the floor show the way, and a Next button walks to the next room. The route is `tour` in `venue.json`.
+- **Rooms at a glance.** The list of rooms shows, for every room, how many people are in it and a microphone: green = open, red = someone is speaking, crossed = muted by the guide. The map has My room, Whole venue and Top view, and + / − buttons.
+- **iPhones.** Speech works in Safari with the phone's own recogniser. In other iPhone browsers, or when Dictation is off or the language is not offered, the app records short clips and the server recognises them (needs a Google or Gemini key). Sound is unlocked by the Test sound tap; the silent switch must be off for the phone's own voice.
+- **Crowds.** Everyone receives a few numbers about every room, and the people (at most 80) only of the room they stand in, sent as changes. A phrase is translated once per language and put into one message per language. In a room with more than `SERVER_VOICE_MAX` (150) people, listeners use their phone's own voice so the server does not send audio to thousands. `node tools/load.mjs 5000 http://localhost:3000` checks a server with pretend visitors: on a 2-core test machine, 10,000 people at once (6,000 in one hall) received each phrase within about 0.1 s, with test translations and no real phones. That is one server; beyond roughly that, or for 1 lakh people at the same moment, the venue would have to be split over several servers, which this code does not do.
+
 ## Limits and safety
 
-- `MAX_PEOPLE` (300) in the venue at once, `MAX_TEXT` (600) characters per phrase, `DAILY_CHAR_BUDGET` (1,000,000) translated characters a day; past that, people see originals.
+- `MAX_PEOPLE` (5,000) in the venue at once, `MAX_TEXT` (600) characters per phrase, `DAILY_CHAR_BUDGET` (1,000,000) translated characters a day; past that, people see originals.
 - This is AI interpretation. It can mistranslate, especially names, numbers and legal terms. The original words are shown under every translation and kept in the record.
 - **What is saved** to `DATA_DIR` (default `data/`): the record of everything said with its translations (`record-<space>.jsonl`), who is in the venue, muted rooms, raised hands, guide notes and visitor entry counts (`state.json`). After a restart people reconnect to their seat and role, a guide's mutes stay, and the organiser's download is complete. A room shows a newcomer only lines from the last 6 hours. Set `DATA_DIR=` (empty) to keep nothing on disk. On Render this needs a persistent disk (see above); without one, files are wiped on every redeploy and restart.
 
@@ -136,7 +146,7 @@ the rooms are drawn as coloured floors. Open it with `?venue=<id>` or set `DEFAU
 npm test
 ```
 
-37 tests: the Thai-delegate case, per-language fan-out, the three kinds of people and their passes,
+44 tests: the Thai-delegate case, per-language fan-out, the three kinds of people and their passes,
 a visitor being listen-only, a guide muting a room and answering a raised hand, visitor entry limits,
 leaving, walking between rooms, domain explanations, turn-taking, the microphone staying on, reconnecting,
 saved state and record across a restart, join QR codes, engine failure, the
