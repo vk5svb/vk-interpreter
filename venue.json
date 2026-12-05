@@ -1,0 +1,607 @@
+{
+ "id": "naveed",
+ "name": "Freedom Park dome, Bengaluru (VK 5.0, Naveed layout)",
+ "source": "https://dome-layout.vercel.app/naveed/",
+ "model": "naveed.glb",
+ "size": [
+  155.15,
+  52.72
+ ],
+ "hideKinds": [
+  "ground"
+ ],
+ "start": "main-sabha",
+ "zones": [
+  {
+   "rect": [
+    40.75,
+    4.87,
+    52.89,
+    10.35
+   ],
+   "color": "#9affac",
+   "id": "media-byte",
+   "name": "Media Byte Lounge"
+  },
+  {
+   "rect": [
+    19.39,
+    11.09,
+    37.6,
+    23.16
+   ],
+   "color": "#9affac",
+   "id": "introduction",
+   "name": "Introduction Area"
+  },
+  {
+   "rect": [
+    37.83,
+    11.26,
+    48.17,
+    23.1
+   ],
+   "color": "#bcc6ff",
+   "id": "dhruv-khel",
+   "name": "Dhruv Khel"
+  },
+  {
+   "rect": [
+    47.95,
+    11.17,
+    58.54,
+    18.26
+   ],
+   "color": "#bcc6ff",
+   "id": "nyay-setu",
+   "name": "Nyay Setu"
+  },
+  {
+   "rect": [
+    67.23,
+    1.09,
+    74.55,
+    6.57
+   ],
+   "color": "#bcc6ff",
+   "id": "podcast-1",
+   "name": "Podcast Room 1"
+  },
+  {
+   "rect": [
+    74.51,
+    1.09,
+    81.83,
+    6.57
+   ],
+   "color": "#bcc6ff",
+   "id": "podcast-2",
+   "name": "Podcast Room 2"
+  },
+  {
+   "rect": [
+    82.47,
+    1.09,
+    109.57,
+    13.1
+   ],
+   "color": "#ffdfa9",
+   "id": "rtd",
+   "name": "RTD – Round Table Deliberation"
+  },
+  {
+   "rect": [
+    118.97,
+    1.12,
+    131.11,
+    12.89
+   ],
+   "color": "#7f7fff",
+   "id": "vip-lounge",
+   "name": "VIP Lounge"
+  },
+  {
+   "rect": [
+    71.77,
+    23.72,
+    79.4,
+    48.61
+   ],
+   "color": "#ffdfa9",
+   "id": "multipurpose",
+   "name": "Multipurpose Room"
+  },
+  {
+   "rect": [
+    79.4,
+    23.3,
+    134.3,
+    51.6
+   ],
+   "color": "#8f9097",
+   "id": "main-sabha",
+   "name": "Main Sabha Khand",
+   "seatRect": [
+    86,
+    27.5,
+    116.5,
+    48
+   ],
+   "focus": [
+    117.5,
+    37.6
+   ],
+   "spacing": 2
+  }
+ ],
+ "areas": [
+  {
+   "name": "Registration Area",
+   "rect": [
+    12.21,
+    4.85,
+    19.46,
+    23.06
+   ],
+   "color": "#32c1ff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Office",
+   "rect": [
+    19.5,
+    4.88,
+    28.6,
+    11.45
+   ],
+   "color": "#bcc6ff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Media Room",
+   "rect": [
+    28.54,
+    4.87,
+    40.68,
+    10.35
+   ],
+   "color": "#9affac",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Media Byte Lounge",
+   "rect": [
+    40.75,
+    4.87,
+    52.89,
+    10.35
+   ],
+   "color": "#9affac",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "First Aid",
+   "rect": [
+    52.93,
+    4.87,
+    58.42,
+    10.33
+   ],
+   "color": "#bcc6ff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Introduction Area",
+   "rect": [
+    19.39,
+    11.09,
+    37.6,
+    23.16
+   ],
+   "color": "#9affac",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Dhruv Khel",
+   "rect": [
+    37.83,
+    11.26,
+    48.17,
+    23.1
+   ],
+   "color": "#bcc6ff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Nyay Setu",
+   "rect": [
+    47.95,
+    11.17,
+    58.54,
+    18.26
+   ],
+   "color": "#bcc6ff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Podcast Room 1",
+   "rect": [
+    67.23,
+    1.09,
+    74.55,
+    6.57
+   ],
+   "color": "#bcc6ff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Podcast Room 2",
+   "rect": [
+    74.51,
+    1.09,
+    81.83,
+    6.57
+   ],
+   "color": "#bcc6ff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "RTD – Round Table Deliberation",
+   "rect": [
+    82.47,
+    1.09,
+    109.57,
+    13.1
+   ],
+   "color": "#ffdfa9",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Sahab Ji Khand",
+   "rect": [
+    109.81,
+    1.12,
+    118.91,
+    12.89
+   ],
+   "color": "#ffdfa9",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "VIP Lounge and dining",
+   "rect": [
+    118.97,
+    1.12,
+    131.11,
+    12.89
+   ],
+   "color": "#7f7fff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "VIP Wash Room",
+   "rect": [
+    131.51,
+    1.12,
+    135.15,
+    12.59
+   ],
+   "color": "#7f7fff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Public Washroom",
+   "rect": [
+    135.23,
+    1.23,
+    154.35,
+    12.25
+   ],
+   "color": "#f1f1f1",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Inventory Room",
+   "rect": [
+    71.67,
+    18.39,
+    82.39,
+    23.62
+   ],
+   "color": "#ff5c51",
+   "group": "room",
+   "light": true
+  },
+  {
+   "name": "GG Khand",
+   "rect": [
+    88.47,
+    17.23,
+    100.46,
+    23.27
+   ],
+   "color": "#ffdfa9",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Sadhu ji Khand",
+   "rect": [
+    100.48,
+    17.23,
+    109.58,
+    23.27
+   ],
+   "color": "#ffad2c",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Sadhvi ji Khand",
+   "rect": [
+    109.55,
+    17.23,
+    118.57,
+    23.27
+   ],
+   "color": "#ffad2c",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Sadhvi ji wada",
+   "rect": [
+    118.68,
+    18.68,
+    125.73,
+    23
+   ],
+   "color": "#7f7fff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Sadhu ji wada",
+   "rect": [
+    149.78,
+    18.42,
+    154.25,
+    23.08
+   ],
+   "color": "#7f7fff",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Multipurpose Room",
+   "rect": [
+    71.77,
+    23.72,
+    79.4,
+    48.61
+   ],
+   "color": "#ffdfa9",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Main Sabha Khand",
+   "rect": [
+    79.4,
+    23.3,
+    134.3,
+    51.6
+   ],
+   "color": "#8f9097",
+   "group": "room",
+   "light": true
+  },
+  {
+   "name": "Stage",
+   "rect": [
+    119.48,
+    26.57,
+    125.58,
+    48.67
+   ],
+   "color": "#ffce8e",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "Mountain Area",
+   "rect": [
+    134.3,
+    23.2,
+    154.2,
+    51.6
+   ],
+   "color": "#c9c6bd",
+   "group": "room",
+   "light": false
+  },
+  {
+   "name": "VK Exhibition",
+   "rect": [
+    9.2,
+    22.85,
+    68.95,
+    49.05
+   ],
+   "color": "#8f9097",
+   "group": "exhibition",
+   "light": true
+  },
+  {
+   "name": "Showcase 7",
+   "rect": [
+    18.84,
+    23.88,
+    31.12,
+    30.04
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Showcase 1",
+   "rect": [
+    41.55,
+    24.1,
+    53.82,
+    30.26
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Showcase 2",
+   "rect": [
+    55.33,
+    24.17,
+    67.61,
+    30.34
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Showcase 6",
+   "rect": [
+    9.86,
+    29.73,
+    16.02,
+    42.01
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Showcase 5",
+   "rect": [
+    18.9,
+    42.08,
+    31.17,
+    48.25
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Showcase 4",
+   "rect": [
+    40.17,
+    42.36,
+    52.45,
+    48.52
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Showcase 3",
+   "rect": [
+    55.38,
+    42.65,
+    67.66,
+    48.81
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Central Vistara",
+   "rect": [
+    29.6,
+    19,
+    43,
+    41.5
+   ],
+   "color": "#ffa582",
+   "group": "exhibition",
+   "light": false
+  },
+  {
+   "name": "Entry corridor, west (8 ft)",
+   "rect": [
+    4.6,
+    3.9,
+    12.1,
+    25.9
+   ],
+   "color": "#ffffa6",
+   "group": "corridor",
+   "light": false
+  },
+  {
+   "name": "8 ft corridor",
+   "rect": [
+    4.6,
+    0.3,
+    65.9,
+    4.6
+   ],
+   "color": "#ffffa6",
+   "group": "corridor",
+   "light": false
+  },
+  {
+   "name": "Corridor to the Podcast Rooms and RTD",
+   "rect": [
+    64.66,
+    1.43,
+    82.48,
+    13.02
+   ],
+   "color": "#ffffa6",
+   "group": "corridor",
+   "light": false
+  },
+  {
+   "name": "13′6″ corridor",
+   "rect": [
+    79.55,
+    13.03,
+    135.41,
+    17.15
+   ],
+   "color": "#ffffa6",
+   "group": "corridor",
+   "light": false
+  },
+  {
+   "name": "South corridor (8′6″)",
+   "rect": [
+    9.2,
+    49,
+    71.7,
+    51.65
+   ],
+   "color": "#c9c6bd",
+   "group": "corridor",
+   "light": false
+  }
+ ]
+}

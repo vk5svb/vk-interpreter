@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Session · Sabha Interpreter</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%231d1b4b%27/%3E%3Cpath d=%27M14 22h24a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6H26l-8 7v-7h-4z%27 fill=%27%23e8891a%27/%3E%3Ccircle cx=%2746%27 cy=%2720%27 r=%276%27 fill=%27%23f0c15a%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Marcellus&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body class="room">
+<div id="stage"><canvas id="view" tabindex="0" aria-label="Venue map. Drag to turn, scroll or pinch to zoom, click a room to go there."></canvas></div>
+<div id="map-status" hidden></div>
+<div id="map-tip" hidden></div>
+
+<header id="top" class="card">
+  <a class="brand" href="/" id="brand">Sabha Interpreter</a>
+  <h1 id="room-name">Session</h1>
+  <p id="where">Connecting…</p>
+  <div class="row">
+    <button class="chip" id="copy-link" title="Copy the link for delegates">Code <span id="code"></span> · Copy link</button>
+    <span class="chip"><span class="dot off" id="conn"></span><span id="conn-text">Connecting</span></span>
+  </div>
+</header>
+
+<nav id="views" class="card" aria-label="Map view">
+  <button data-view="venue" aria-pressed="false">Whole venue</button>
+  <button data-view="zone" aria-pressed="true">My room</button>
+  <button id="open-settings">Languages</button>
+</nav>
+<div id="banner" hidden></div>
+
+<section id="live" aria-live="polite" hidden><div class="box"><div class="who"></div><div class="line" dir="auto"></div></div></section>
+
+<aside id="panel" class="card">
+  <div class="tabs" role="tablist">
+    <button role="tab" data-tab="transcript" aria-selected="true">Transcript</button>
+    <button role="tab" data-tab="rooms" aria-selected="false">Rooms</button>
+    <button role="tab" data-tab="people" aria-selected="false">People <span class="count" id="people-count"></span></button>
+    <button role="tab" data-tab="mod" aria-selected="false" id="mod-tab" hidden>Moderator</button>
+  </div>
+  <div class="tab" id="tab-transcript" role="tabpanel">
+    <p id="empty-log">Nothing has been said in this room yet.<br>Tap Speak, or type a message below.</p>
+    <ol id="log"></ol>
+  </div>
+  <div class="tab" id="tab-rooms" role="tabpanel" hidden>
+    <p class="muted small">Each room is its own conversation. You hear only the room you are in. You can also click a room on the map.</p>
+    <ul class="list" id="rooms"></ul>
+  </div>
+  <div class="tab" id="tab-people" role="tabpanel" hidden><ul class="list" id="people"></ul></div>
+  <div class="tab" id="tab-mod" role="tabpanel" hidden>
+    <h3>Links</h3>
+    <div class="linkrow"><input class="input" id="link-join" readonly aria-label="Link for delegates"><button class="btn tiny" data-copy="link-join">Copy</button></div>
+    <p class="muted small">Send this link to delegates. Keep your own moderator link private.</p>
+    <h3>Who may speak</h3>
+    <div class="seg" id="seg-mode"><button data-v="open">Open floor</button><button data-v="moderated">I give the floor</button></div>
+    <p class="muted small" id="mode-help"></p>
+    <h3>Who may join</h3>
+    <div class="seg" id="seg-access"><button data-v="open">Anyone with the link</button><button data-v="invite">Personal invites only</button></div>
+    <h3>Waiting to speak</h3>
+    <ul class="list" id="queue"></ul>
+    <h3>Personal invite</h3>
+    <form id="invite-form">
+      <div class="linkrow"><input class="input" id="inv-name" placeholder="Name as it should appear" maxlength="40" required><button class="btn tiny">Create</button></div>
+    </form>
+    <ul class="list" id="invites"></ul>
+    <h3>Record</h3>
+    <p><a class="btn tiny" id="dl-record" href="#" download>Download the full record (CSV)</a></p>
+    <p class="muted small">Originals and every translation, for checking. AI interpretation, not an official record.</p>
+    <h3>End</h3>
+    <button class="btn danger" id="end-room">End this session for everyone</button>
+  </div>
+  <div class="tab-foot"><span>AI interpretation, not an official record.</span><button class="btn tiny" id="save-mine">Save my transcript</button></div>
+</aside>
+
+<footer id="dock" class="card">
+  <button id="talk" data-state="idle"><span id="talk-label">Speak</span><small id="talk-sub"></small></button>
+  <div id="floor-line" aria-live="polite"></div>
+  <form id="say" autocomplete="off"><input class="input" id="text" maxlength="600" aria-label="Type a message"><button class="btn primary">Send</button></form>
+</footer>
+
+<dialog id="join">
+  <form method="dialog" id="join-form">
+    <h2 id="join-title">Join the session</h2>
+    <p class="sub" id="join-sub">Speak in your language. Everyone hears you in theirs.</p>
+    <label class="field" id="f-name"><span>Your name</span><input id="j-name" maxlength="40" required autocomplete="name"></label>
+    <label class="field"><span>Country</span><select id="j-country"></select></label>
+    <div class="two">
+      <label class="field"><span>I speak</span><select id="j-speak"></select></label>
+      <label class="field"><span>I want to hear</span><select id="j-listen"></select></label>
+    </div>
+    <label class="check"><input type="checkbox" id="j-voice" checked><span>Read translations aloud. <span class="muted">Please use earphones in the hall.</span></span></label>
+    <p class="err" id="join-err" role="alert"></p>
+    <div class="actions"><button class="btn primary" id="join-go" value="go">Join</button></div>
+  </form>
+</dialog>
+
+<dialog id="settings">
+  <form method="dialog">
+    <h2>Languages and sound</h2>
+    <p class="sub">You can change these at any time.</p>
+    <div class="two">
+      <label class="field"><span>I speak</span><select id="s-speak"></select></label>
+      <label class="field"><span>I want to hear</span><select id="s-listen"></select></label>
+    </div>
+    <p class="notice" id="voice-note"></p>
+    <label class="check"><input type="checkbox" id="s-voice"><span>Read translations aloud</span></label>
+    <label class="check"><input type="checkbox" id="s-same"><span>Also read aloud people who speak my language <span class="muted">(for joining from another place)</span></span></label>
+    <label class="check"><input type="checkbox" id="s-orig"><span>Show the original words under each translation</span></label>
+    <div class="actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="save" id="settings-save">Save</button></div>
+  </form>
+</dialog>
+
+<div id="toast" role="status"></div>
+<div id="gone" hidden><div class="card"><h2 id="gone-title"></h2><p id="gone-msg"></p><p><a class="btn primary" href="/">Go to the start page</a></p></div></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script type="module" src="js/room.js"></script>
+</body>
+</html>

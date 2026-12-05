@@ -1,0 +1,14 @@
+{
+  "name": "sabha-interpreter",
+  "version": "0.1.0",
+  "description": "Live multilingual interpretation room on a 3D venue map",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20.12" },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev": "MOCK_TRANSLATE=1 node server/index.js",
+    "test": "node --test test/*.test.mjs"
+  },
+  "dependencies": { "ws": "^8.18.0" }
+}
