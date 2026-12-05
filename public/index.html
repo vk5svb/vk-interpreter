@@ -2,63 +2,134 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Sabha Interpreter</title>
 <meta name="description" content="Speak in your language. Everyone in the room hears you in theirs.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%231d1b4b%27/%3E%3Cpath d=%27M14 22h24a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6H26l-8 7v-7h-4z%27 fill=%27%23e8891a%27/%3E%3Ccircle cx=%2746%27 cy=%2720%27 r=%276%27 fill=%27%23f0c15a%27/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Marcellus&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
 </head>
-<body>
-<div class="home">
-<main>
-  <div class="eyebrow" id="app-name">Sabha Interpreter</div>
-  <h1>Speak in your language.<br>Everyone hears you in theirs.</h1>
-  <p class="lede">A live interpretation room on the venue map. A delegate speaks Hindi, the next one hears Kannada, a third reads Japanese, and each reply comes back the same way.</p>
+<body class="app">
+<div id="stage"><canvas id="view" tabindex="0" aria-label="Venue map. Drag to turn, scroll or pinch to zoom, click a room to walk there."></canvas></div>
+<div id="map-status" hidden></div>
+<div id="map-tip" hidden></div>
 
-  <div class="grid">
-    <section class="card">
-      <h2>Join a session</h2>
-      <form id="join-form">
-        <label class="field"><span>Session code</span><input id="code" maxlength="8" placeholder="For example K7M2Q" autocapitalize="characters" autocomplete="off" required></label>
-        <p class="err" id="join-err" role="alert"></p>
-        <button class="btn primary">Join</button>
-      </form>
-    </section>
+<!-- on the map: where you are, and how to go elsewhere -->
+<div id="where" class="card">
+  <div id="where-text"><span class="lbl">You are in</span><b id="where-name">…</b></div>
+  <button class="btn primary" id="open-rooms">Change room</button>
+</div>
+<nav id="views" class="card" aria-label="Map view">
+  <button data-view="zone" aria-pressed="true">My room</button>
+  <button data-view="venue" aria-pressed="false">Whole venue</button>
+</nav>
 
-    <section class="card">
-      <h2>Start a session</h2>
-      <form id="create-form">
-        <label class="field"><span>Name of the session</span><input id="name" maxlength="80" placeholder="For example Round Table on Rule of Law" required></label>
-        <label class="field" id="f-venue" hidden><span>Venue</span><select id="venue"></select></label>
-        <label class="field"><span>Who may speak</span>
-          <select id="mode"><option value="open">Open floor: anyone takes a free floor, others queue</option><option value="moderated">Moderated: I give the floor</option></select></label>
-        <label class="field" id="f-admin" hidden><span>Organiser key</span><input id="admin" type="password" autocomplete="off"></label>
-        <p class="err" id="create-err" role="alert"></p>
-        <button class="btn primary">Create session</button>
-      </form>
-      <div id="created" hidden>
-        <p class="notice">Your session <b id="c-name"></b> is ready. Code <b id="c-code"></b>.</p>
-        <div class="links">
-          <label class="field"><span>Link for delegates</span><div class="linkrow"><input class="input" id="c-join" readonly><button class="btn" type="button" data-copy="c-join">Copy</button></div></label>
-          <label class="field"><span>Your moderator link. Keep it private and save it now.</span><div class="linkrow"><input class="input" id="c-mod" readonly><button class="btn" type="button" data-copy="c-mod">Copy</button></div></label>
-        </div>
-        <a class="btn primary" id="c-open">Open as moderator</a>
-      </div>
-    </section>
+<!-- the room you are in: who is here, what is being said, and your microphone -->
+<aside id="panel" class="card" aria-label="This room">
+  <header id="room-head">
+    <div class="top">
+      <div><h1 id="room-name">…</h1><p id="room-sub">Connecting…</p></div>
+      <button id="me-chip" title="Your details, language and sound"><span class="dot" id="me-dot"></span><span id="me-name">Me</span></button>
+    </div>
+    <div id="here" aria-label="People in this room"></div>
+    <button class="linkish" id="here-more" hidden></button>
+  </header>
+
+  <section id="about" hidden>
+    <h3><span id="about-title">About this place</span><button class="btn tiny" id="about-edit" hidden>Edit</button></h3>
+    <p id="about-text" dir="auto"></p>
+    <div class="acts"><button class="btn tiny" id="about-listen">▶ Listen</button><button class="linkish small" id="about-more" hidden>Read all</button><span class="small muted" id="about-note"></span></div>
+  </section>
+
+  <div id="scroll">
+    <p class="note" id="setup-note" hidden></p>
+    <p id="empty">Nobody has spoken here yet.<br>Tap <b>Speak</b> and talk in your own language, or type below.</p>
+    <ol id="log"></ol>
+    <div id="live" hidden aria-live="polite"><b></b> <span dir="auto"></span></div>
   </div>
 
-  <ol class="steps">
-    <li>Open the link on your phone or laptop and plug in earphones.</li>
-    <li>Choose the language you speak and the one you want to hear.</li>
-    <li>Tap Speak for the floor. Others hear and read you in their own language.</li>
-  </ol>
-  <p class="muted" id="engines"></p>
-  <p class="muted small">AI interpretation can make mistakes. Originals are always shown next to translations. Not an official record.</p>
-</main>
-</div>
+  <footer id="composer">
+    <button id="talk" data-state="idle"><span id="talk-label">Speak</span><small id="talk-sub"></small></button>
+    <div id="floor-line" aria-live="polite"></div>
+    <form id="say" autocomplete="off"><input class="input" id="text" maxlength="600" aria-label="Type a message"><button class="btn primary">Send</button></form>
+    <div id="sound-line"><span id="sound-text"></span><button class="linkish" id="sound-toggle"></button></div>
+  </footer>
+</aside>
+
+<!-- welcome: asked once, shown to everyone -->
+<dialog id="join">
+  <form class="in" method="dialog" id="join-form">
+    <h2 id="join-title">Welcome</h2>
+    <p class="sub">Tell us who you are. Everyone in the venue will see your name, country and language.</p>
+    <label class="field"><span>Your name</span><input id="j-name" maxlength="40" required autocomplete="name"></label>
+    <label class="field"><span>Country</span><select id="j-country"></select></label>
+    <label class="field"><span>Your language</span><select id="j-lang"></select>
+      <span class="hint">Speak in it. Whatever language other people use, you hear and read them in yours, and they hear you in theirs.</span></label>
+    <div class="row" style="margin-bottom:14px"><button class="btn tiny" type="button" id="test-sound">▶ Test sound</button><span id="test-result"></span></div>
+    <label class="check"><input type="checkbox" id="j-guide"><span>I am a guide or volunteer explaining an exhibit</span></label>
+    <p class="err" id="join-err" role="alert"></p>
+    <button class="btn primary wide" id="join-go" value="go">Enter the venue</button>
+    <p class="small muted" style="margin:10px 0 0;text-align:center">AI interpretation can make mistakes. The original words are always shown too.</p>
+  </form>
+</dialog>
+
+<!-- all rooms -->
+<dialog id="rooms-dialog">
+  <div class="in">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2>Where do you want to go?</h2>
+    <p class="sub">Every room is open. Walk in, and you hear whoever is talking there in your language.</p>
+    <div id="rooms"></div>
+  </div>
+</dialog>
+
+<!-- my details -->
+<dialog id="me-dialog">
+  <form class="in" method="dialog">
+    <button class="x" value="cancel" aria-label="Close">×</button>
+    <h2 id="me-title">You</h2>
+    <p class="sub" id="me-sub"></p>
+    <label class="field"><span>Your language</span><select id="m-lang"></select></label>
+    <div class="row" style="margin-bottom:14px"><button class="btn tiny" type="button" id="me-test">▶ Test sound</button><span id="me-test-result"></span></div>
+    <label class="check"><input type="checkbox" id="m-sound"><span>Read other people aloud to me <span class="muted">(use earphones in the hall)</span></span></label>
+    <label class="check"><input type="checkbox" id="m-same"><span>I am joining from somewhere else: also read aloud people who speak my language</span></label>
+    <label class="check"><input type="checkbox" id="m-orig"><span>Show the original words under each translation</span></label>
+    <label class="check"><input type="checkbox" id="m-guide"><span>I am a guide or volunteer explaining an exhibit</span></label>
+    <div id="host-box" hidden>
+      <p class="note">You are a host. Tap any person to end their turn, mute or remove them. In an exhibition domain, use Edit to write its explanation.</p>
+      <div class="row"><a class="btn tiny" id="dl-record" href="#">Download the record (CSV)</a><a class="btn tiny" href="setup.html" target="_blank" rel="noopener">Setup check</a></div>
+    </div>
+    <div class="actions"><button class="btn" type="button" id="save-mine">Save my transcript</button><button class="btn" type="button" id="leave">Leave</button><button class="btn primary" value="save">Save</button></div>
+  </form>
+</dialog>
+
+<!-- someone else's card -->
+<dialog id="person-card">
+  <div class="in">
+    <button class="x" data-close aria-label="Close">×</button>
+    <h2 id="pc-name"></h2>
+    <dl><dt>Country</dt><dd id="pc-country"></dd><dt>Language</dt><dd id="pc-lang"></dd><dt>Now in</dt><dd id="pc-room"></dd></dl>
+    <div class="row" id="pc-acts"></div>
+  </div>
+</dialog>
+
+<!-- host: write the explanation of a room -->
+<dialog id="about-dialog">
+  <form class="in" method="dialog">
+    <h2>Explanation of this place</h2>
+    <p class="sub" id="ad-sub"></p>
+    <label class="field"><span>Text (up to 1,500 characters)</span><textarea id="ad-text" rows="7" maxlength="1500"></textarea></label>
+    <div class="actions"><button class="btn" value="cancel">Cancel</button><button class="btn primary" value="save">Save</button></div>
+  </form>
+</dialog>
+
 <div id="toast" role="status"></div>
-<script type="module" src="js/home.js"></script>
+<div id="gone" hidden><div class="card"><h2 id="gone-title"></h2><p id="gone-msg"></p><p><a class="btn primary" href="./">Enter again</a></p></div></div>
+
+<script src="vendor/three.min.js"></script>
+<script src="vendor/GLTFLoader.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script type="module" src="js/app.js"></script>
 </body>
 </html>

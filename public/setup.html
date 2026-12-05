@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Setup check · Sabha Interpreter</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%231d1b4b%27/%3E%3Cpath d=%27M14 22h24a6 6 0 0 1 6 6v6a6 6 0 0 1-6 6H26l-8 7v-7h-4z%27 fill=%27%23e8891a%27/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Marcellus&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<div class="setup">
+<main>
+  <p class="small"><a href="./">Back to the venue</a></p>
+  <h1>Setup check</h1>
+  <p class="muted">For organisers. Shows whether translation and voices are working on this server, and what to fix if they are not.</p>
+  <form id="key-form" class="card" style="padding:18px 20px;margin-top:16px" hidden>
+    <label class="field"><span>Host key</span><input id="key" type="password" autocomplete="off"></label>
+    <button class="btn primary">Run the check</button>
+  </form>
+  <p id="status" class="muted">Running live test translations…</p>
+  <div id="out" hidden>
+    <div class="verdict" id="verdict"></div>
+    <section class="card" id="problems-box"><h2>To fix</h2><div id="problems"></div></section>
+    <section class="card"><h2>Live test translations</h2>
+      <table><thead><tr><th>From</th><th>To</th><th>Said</th><th>Result</th><th>Engine</th><th>Time</th></tr></thead><tbody id="tests"></tbody></table></section>
+    <section class="card"><h2>Voices</h2>
+      <p class="muted small">A language with no server voice is read by each person's own device if it has a voice for it, otherwise shown as text only.</p>
+      <table><thead><tr><th>Language</th><th>Server voice</th><th>Try it</th></tr></thead><tbody id="voices"></tbody></table></section>
+    <section class="card"><h2>Engines in use</h2><p id="engines"></p></section>
+  </div>
+</main>
+</div>
+<div id="toast" role="status"></div>
+<script type="module" src="js/setup.js"></script>
+</body>
+</html>
