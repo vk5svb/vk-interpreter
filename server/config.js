@@ -38,7 +38,11 @@ export const cfg = {
   maxPeople: num(e.MAX_PEOPLE, 5000),             // people in one space at the same time
   phoneRegion: (e.PHONE_REGION || 'IN').toUpperCase(), // a number typed without + is read as a number of this country first
   phoneStrict: (e.PHONE_STRICT || 'on') !== 'off',   // also refuse made-up numbers such as 9999999999 or 1234567890
-  requirePhone: (e.REQUIRE_PHONE || 'on') !== 'off', // everyone enters a mobile number; a number can be in the venue once
+  requirePhone: (e.REQUIRE_PHONE || 'off') === 'on', // asking for a mobile number is off by default: the venue gate and the one-phone lock do that job
+  visitorGate: (e.VISITOR_GATE || 'on') !== 'off',   // visitors can only enter by scanning the live code on the gate screen (needs HOST_KEY)
+  gateSeconds: num(e.GATE_SECONDS, 30),             // how often the code on the gate screen changes
+  oneDevice: (e.ONE_DEVICE || 'on') !== 'off',       // one person at a time on one phone
+  visitorVoice: e.VISITOR_VOICE === 'server' ? 'server' : 'device', // visitors hear through their phone's own (free) voice; the server voice only where a phone has none
   sessionMinutes: num(e.SESSION_MINUTES, 150),     // each person's time in the venue before they are returned to the welcome screen; 0 = no limit
   serverVoiceMax: num(e.SERVER_VOICE_MAX, 150),    // above this many people in one room, listeners there use their device's own voice
   maxText: num(e.MAX_TEXT, 600),                  // characters per spoken phrase or typed message

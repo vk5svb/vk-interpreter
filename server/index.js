@@ -1,6 +1,7 @@
 // Sabha Interpreter server: serves the web app, a small REST API and the live connection for the venue.
 import { randomUUID } from 'node:crypto';
 import http from 'http';
+import { TICKET_MS } from './gate.js';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -129,14 +130,15 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
     const real = translator.providers.filter((p) => p.name !== 'mymemory' && p.name !== 'mock');
     if (!real.length && !cfg.mock) list.unshift({ kind: 'translate', name: 'none', label: 'No working translation engine', reason: 'Only the small keyless test service is available. It has a tiny daily allowance and weak quality, so most lines will not be translated.', fix: 'Add a working key: GEMINI_API_KEY (simplest), or GOOGLE_API_KEY with Cloud Translation enabled, or SARVAM_API_KEY for Indian languages.' });
     if (!speech.tts.length && !cfg.mock) list.push({ kind: 'voice', name: 'none', label: 'No server voices', reason: 'Translated speech can only use the voices built into each person\'s device. Many devices have no voice for Kannada, Thai and other languages, so those people will read but not hear.', fix: 'Add GEMINI_API_KEY (its speech model covers many languages), or enable "Cloud Text-to-Speech API" for the Google key, or add SARVAM_API_KEY (Indian languages) or AZURE_SPEECH_KEY.' });
+    if (cfg.visitorGate && !cfg.hostKey) list.push({ kind: 'gate', name: 'gate', label: 'Visitors can still enter by a plain link', reason: 'Scan-only entry for visitors needs a host key to protect the gate screen, and no HOST_KEY is set.', fix: 'In Render, add an environment variable HOST_KEY with a long secret word, then open /gate.html on the entrance screen.' });
     return list;
   }
   const config = () => ({
     app: cfg.appName,
     liveUrl: cfg.liveUrl || undefined,
-    engines: { translate: translator.status(), voices: speech.tts.map((p) => p.name), serverStt: speech.canRecognize, test: cfg.mock },
+    engines: { translate: translator.status(), voices: speech.tts.map((p) => p.name), voiceModels: Object.fromEntries(speech.tts.filter((p) => p.model).map((p) => [p.name, p.model])), serverStt: speech.canRecognize, test: cfg.mock },
     ok: { translate: cfg.mock || translator.providers.some((p) => p.name !== 'mymemory'), voices: speech.tts.length > 0 },
-    limits: { maxText: cfg.maxText, visitorFreeEntries: cfg.visitorFreeEntries, sessionMinutes: cfg.sessionMinutes, requirePhone: cfg.requirePhone },
+    limits: { maxText: cfg.maxText, visitorFreeEntries: cfg.visitorFreeEntries, sessionMinutes: cfg.sessionMinutes, requirePhone: cfg.requirePhone, visitorGate: hub.gateOn(), oneDevice: cfg.oneDevice, visitorVoice: cfg.visitorVoice },
     regions: [...REGIONS, 'More languages'],
     languages: LANGUAGES.filter((l) => !l.extra || translator.providers.some((p) => p.supports(l)))
       .map((l) => ({ id: l.id, name: l.name, native: l.native, region: l.region, speech: l.speech, locales: l.locales, rtl: l.rtl ? 1 : undefined, voice: speech.hasVoice(l.id) ? 1 : undefined })),
@@ -151,17 +153,37 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
       if (p === '/healthz') return json(res, 200, { ok: true, people: [...hub.rooms.values()].reduce((n, r) => n + r.countOnline(), 0) });
       if (p === '/api/config' && req.method === 'GET') return json(res, 200, config());
 
+      // The gate screen at the entrance: two live codes (Android, iPhone) that change every few seconds. Organisers only.
+      if (p === '/api/gate' && req.method === 'GET') {
+        res.setHeader('cache-control', 'no-store');
+        if (!hub.gateOn()) return json(res, 200, { on: false });
+        if (url.searchParams.get('key') !== cfg.hostKey) return json(res, 403, { error: 'Enter the host key to show the gate codes.' });
+        const base = cfg.publicUrl || `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}`, t = hub.gate.token();
+        const code = async (d) => { const u = `${base}/?as=visitor&d=${d}&t=${t}`; return { url: u, svg: await QRCode.toString(u, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' }) }; };
+        return json(res, 200, { on: true, every: cfg.gateSeconds, validSeconds: Math.round(hub.gate.lifeMs / 1000), android: await code('android'), ios: await code('ios') });
+      }
+      // A visitor's phone swaps the code it scanned for a ticket, which lasts long enough to fill in the welcome form.
+      if (p === '/api/gate/enter' && req.method === 'GET') {
+        res.setHeader('cache-control', 'no-store');
+        if (!hub.gateOn()) return json(res, 200, { ok: true, ticket: '', off: true });
+        if (!hub.gate.checkToken(url.searchParams.get('t'))) return json(res, 403, { error: 'This QR code has expired. Please scan the live code on the screen at the entrance again.' });
+        return json(res, 200, { ok: true, ticket: hub.gate.ticket(), minutes: TICKET_MS / 60000 });
+      }
+
       // QR code that opens the venue (or one room) in the visitor's browser. /api/qr?room=domain-2&space=main
       if (p === '/api/qr' && req.method === 'GET') {
         const base = cfg.publicUrl || `${req.headers['x-forwarded-proto'] || 'http'}://${req.headers.host}`;
         const q = new URLSearchParams(); const room = url.searchParams.get('room'), space = url.searchParams.get('space');
         if (room && /^[a-z0-9-]{1,40}$/i.test(room)) q.set('room', room);
         if (space && /^[a-z0-9-]{1,24}$/i.test(space) && space !== 'main') q.set('space', space);
-        if (url.searchParams.get('as') === 'visitor') q.set('as', 'visitor');                       // opens with "Visitor" chosen
+        const asVisitor = url.searchParams.get('as') === 'visitor';
+        if (asVisitor && hub.gateOn() && url.searchParams.get('key') !== cfg.hostKey) return json(res, 403, { error: 'Visitors enter by scanning the live code on the gate screen: open /gate.html on the entrance screen.' });
+        if (asVisitor) q.set('as', 'visitor');                                                      // opens with "Visitor" chosen
         if (['android', 'ios'].includes(url.searchParams.get('d'))) q.set('d', url.searchParams.get('d')); // shows that phone's tips
+        if (asVisitor && hub.gateOn()) q.set('t', hub.gate.token());                                // a live code, valid for a couple of minutes
         const target = `${base}/${q.size ? '?' + q : ''}`;
         const svg = await QRCode.toString(target, { type: 'svg', margin: 2, errorCorrectionLevel: 'M' });
-        res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=300', 'x-join-url': target });
+        res.writeHead(200, { 'content-type': 'image/svg+xml', 'cache-control': asVisitor && hub.gateOn() ? 'no-store' : 'public, max-age=300', 'x-join-url': target });
         return res.end(svg);
       }
 

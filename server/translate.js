@@ -14,13 +14,31 @@ export function looksMixed(text, src) {
   return ownLatin ? share < 0.75 : share > 0.25;
 }
 
+/** A provider said "too many requests" or "quota used up" (as opposed to a bad phrase or a network hiccup). */
+export const isQuota = (err) => /HTTP 429|RESOURCE_EXHAUSTED|quota|rate.?limit|too many requests/i.test(String(err && err.message || err));
+/**
+ * Rest for an engine that hit its limit: a minute first (per-minute limits clear by then), longer each time it is
+ * still refused (a used-up daily allowance does not come back by asking again), ten minutes at most.
+ */
+export function quotaRest(h, now = Date.now()) { h.hits = (h.hits || 0) + 1; h.until = now + Math.min(600000, 60000 * 2 ** (h.hits - 1)); h.fails = 0; return h.until; }
+
 export class Translator {
   constructor(providers, { cacheSize = 5000, log = console } = {}) {
     this.providers = providers; this.cache = new Map(); this.cacheSize = cacheSize; this.inflight = new Map();
     this.log = log; this.health = new Map(providers.map((p) => [p.name, { fails: 0, until: 0, status: 'ready' }]));
     this.stats = { calls: 0, cached: 0, chars: 0, errors: 0 };
     this.problems = []; // engines that have a key but could not be used, with the reason
+    this.limited = new Set(); this.onLimit = null; // engines now refused for quota; onLimit(name, on) is told when that changes
   }
+  /** Notes a failure. A quota refusal rests the engine at once, so the next engine takes over without three lost phrases. */
+  #failed(p, err) {
+    const h = this.health.get(p.name); this.stats.errors++;
+    if (isQuota(err)) { quotaRest(h); if (!this.limited.has(p.name)) { this.limited.add(p.name); this.onLimit?.(p.name, true); } return; }
+    h.fails++; if (h.fails >= 3) { h.until = Date.now() + 60000; h.fails = 0; } // rest a failing engine for a minute
+  }
+  #worked(p) { const h = this.health.get(p.name); h.fails = 0; h.hits = 0; if (this.limited.delete(p.name)) this.onLimit?.(p.name, false); }
+  /** True when another real engine (not the keyless test one) is ready to take over from this one. */
+  backup(name) { const now = Date.now(); return this.providers.some((p) => p.name !== name && p.name !== 'mymemory' && this.health.get(p.name).until <= now); }
 
   /** Lets each engine load its own language list. An engine whose key is rejected is switched off, not retried per message. */
   async init(onLanguages) {
@@ -80,10 +98,9 @@ export class Translator {
     }
     for (const [p, list] of groups) {
       if (list.length === 1) { out.set(list[0], this.translate(text, srcId, list[0])); continue; }
-      const h = this.health.get(p.name);
       this.stats.calls++; this.stats.chars += text.length * list.length;
-      const batch = p.translateMany(text, src, list.map(lang)).then((res) => { h.fails = 0; return res || {}; }, (err) => {
-        this.stats.errors++; h.fails++; if (h.fails >= 3) { h.until = Date.now() + 60000; h.fails = 0; }
+      const batch = p.translateMany(text, src, list.map(lang)).then((res) => { this.#worked(p); return res || {}; }, (err) => {
+        this.#failed(p, err);
         this.log.warn(`[translate] ${p.name} ${srcId}→${list.join(',')} failed: ${err.message}`); return {};
       });
       for (const t of list) {
@@ -104,20 +121,19 @@ export class Translator {
     if (!chain.length) throw new Error(`no translation engine available for ${srcId} → ${tgtId}`);
     let last;
     for (const p of chain) {
-      const h = this.health.get(p.name);
+      if (this.health.get(p.name).until > Date.now()) continue; // put to rest since this phrase began (its limit was reached)
       try {
         this.stats.calls++; this.stats.chars += text.length;
         const out = await p.translate(text, src, tgt, { mixed });
         if (typeof out !== 'string' || !out.trim()) throw new Error('empty result');
-        h.fails = 0;
+        this.#worked(p);
         return { text: out.trim(), provider: p.name };
       } catch (err) {
-        last = err; this.stats.errors++; h.fails++;
-        if (h.fails >= 3) { h.until = Date.now() + 60000; h.fails = 0; } // rest a failing engine for a minute
+        last = err; this.#failed(p, err);
         this.log.warn(`[translate] ${p.name} ${srcId}→${tgtId} failed: ${err.message}`);
       }
     }
-    throw last;
+    throw last || new Error(`no translation engine available for ${srcId} → ${tgtId}`);
   }
 
   status() { return this.providers.map((p) => ({ name: p.name, status: this.health.get(p.name).status, model: p.model || undefined })); }

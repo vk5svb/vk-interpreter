@@ -10,6 +10,7 @@
 import { randomBytes, createHash } from 'crypto';
 import { isLang, speechLocale } from './languages.js';
 import { checkPhone } from './phone.js';
+import { Gate } from './gate.js';
 
 const rid = (n = 9) => randomBytes(n).toString('base64url');
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -37,6 +38,24 @@ export class Hub {
     this.saved = store?.load() || null; // what a previous run left behind; each space takes its part when it is first opened
     if (this.saved?.visits) for (const [d, v] of this.saved.visits) this.visits.set(d, v);
     this.timer = setInterval(() => this.sweep(), 5000); this.timer.unref?.();
+    // an engine that reaches its limit (or comes back) is reported to guides only: listeners are not troubled with it
+    if (translator) translator.onLimit = () => this.tellGuides();
+    if (speech) speech.onLimit = () => this.tellGuides();
+  }
+  /** Plain words for guides about engines that have reached their limit. Empty when all is well. */
+  engineNotes() {
+    const nice = (n) => ({ gemini: 'Gemini', google: 'Google', azure: 'Azure', sarvam: 'Sarvam', mymemory: 'the free test engine' }[n] || n), list = (set) => [...set].map(nice).join(' and ');
+    const notes = [], t = this.translator, v = this.speech;
+    if (t && t.limited && t.limited.size) {
+      const names = t.providers.map((p) => p.name), real = names.some((n) => n !== 'mymemory' && !t.limited.has(n)), free = names.includes('mymemory') && !t.limited.has('mymemory');
+      notes.push(`Translation limit reached on ${list(t.limited)}. ${real ? 'A backup engine has taken over.' : free ? 'The free test engine is filling in: translations are weaker and may stop.' : 'Listeners see the original words until it recovers.'} It is tried again by itself.`);
+    }
+    if (v && v.limited && v.limited.size) notes.push(`Server voice limit reached on ${list(v.limited)}. Phones use their own voice until it recovers; a phone with no voice for a language shows text only.`);
+    return notes;
+  }
+  tellGuides() {
+    const msg = JSON.stringify({ type: 'engines', notes: this.engineNotes() });
+    for (const r of this.rooms.values()) for (const p of r.people.values()) if (r.isGuide(p) && p.ws && p.ws.readyState === 1) p.ws.send(msg);
   }
   /**
    * The space for a venue. "main" is the venue's always-open space. Any other name is a separate,
@@ -54,6 +73,9 @@ export class Hub {
     return this.rooms.get(code);
   }
   get(code) { return this.rooms.get(String(code || '')); }
+  /** The visitors' gate is on when asked for and when there is a host key to protect the gate screen with. */
+  gateOn() { return !!(this.cfg.visitorGate && this.cfg.hostKey); }
+  get gate() { return this._gate ||= new Gate(`${this.cfg.gateSecret || this.cfg.hostKey}|gate`, this.cfg.gateSeconds * 1000); }
   /** Counts a visitor's entry. Returns false once today's free entries are used up. */
   visitorEnters(keys, ipKey) {
     // a visitor is counted against every identity we can see: mobile number, browser id, server cookie, and (if set) the network address.
@@ -259,6 +281,7 @@ export class Room {
     if (!name) return { error: 'Please enter your name.' };
     if (role === 'delegate' && !samePass(m.pass, this.cfg.delegatePass)) return { error: 'That pass is not right. Delegates enter with the pass given by the organisers.', code: 'pass' };
     if (role === 'guide' && !samePass(m.pass, this.cfg.guidePass)) return { error: 'That pass is not right. Guides enter with the guide pass.', code: 'pass' };
+    if (role === 'visitor' && this.hub.gateOn() && !this.hub.gate.checkTicket(m.ticket)) return { error: 'Visitors enter by scanning the QR code on the screen at the entrance. Please scan it with your phone camera.', code: 'gate' };
     if (this.countOnline() >= this.cfg.maxPeople) return { error: 'The venue is full right now. Please try again in a few minutes.' };
     const who = { name, country: clean(m.country, 2).toUpperCase(), lang: isLang(m.lang) ? m.lang : 'en', avatar: m.avatar, zone: m.zone, charge: m.charge, device: clean(m.device, 48) || `anon-${rid(6)}`, phone: '', cookie: clean(m.cookie, 40), ip: clean(m.ip, 64) };
     // one person, one phone: a real mobile number, which can be in the venue once
@@ -274,6 +297,16 @@ export class Room {
     }
     who.key = who.phone || who.device; // what a visitor's free entries are shown against
     who.keys = [who.phone, 'dv-' + who.device, who.cookie && 'ck-' + who.cookie];
+    // one phone, one person: this browser's own ID and the cookie the server gave it. If someone is in the venue right now on this phone,
+    // a second person cannot enter from it (another tab, another name, another number). If the earlier person is gone, the seat is free.
+    if (this.cfg.oneDevice && !host) {
+      const mine = who.keys.filter((k) => k && k !== who.phone);
+      for (const q of [...this.people.values()]) {
+        if (!(q.keys || []).some((k) => mine.includes(k))) continue;
+        if (q.online && q.ws && q.ws.readyState === 1) return { error: 'Someone is already using this phone in the venue. One phone, one person: tap Leave on the first screen, then enter again.', code: 'device' };
+        this.forget(q);
+      }
+    }
     if (role === 'visitor' && !this.hub.visitorEnters(who.keys, who.ip && 'ip-' + who.ip)) {
       for (const r of this.requests.values()) if (r.m.key === who.key) this.dropRequest(r); // one open request per person
       const req = { id: rid(6), ws, m: who, ts: Date.now(), onAdmit };
@@ -303,6 +336,7 @@ export class Room {
       you: { id: p.id, token: p.token, role: p.role, name: p.name, country: p.country, lang: p.speak, zone: p.zone, charge: p.charge, avatar: p.avatar, until: this.until(p) || undefined, left: this.until(p) ? Math.max(0, this.until(p) - Date.now()) : undefined },
       visits: p.role === 'visitor' ? { used: this.hub.visitsUsed(p.keys), free: this.cfg.visitorFreeEntries } : undefined });
     this.backfill(p); this.sendAbout(p);
+    if (this.isGuide(p)) { const notes = this.hub.engineNotes(); if (notes.length) this.send(p, { type: 'engines', notes }); }
   }
   // visitors who must be let in by a guide
   admit(reqId) {
@@ -514,7 +548,7 @@ export class Room {
       type: 'utterance', id: u.id, ts: u.ts, from: u.from, name: u.name, country: u.country, role: u.role, zone: u.zone, src: u.src, kind: u.kind, text: u.text,
       lang, tr, provider: same ? null : (u.prov[q.listen] || null), self, old,
       // in a very full room a server voice for every listener would be too much to send: there, each device uses its own voice
-      audio: !self && (same || tr != null) && crowd <= this.cfg.serverVoiceMax && this.hub.speech.hasVoice(lang),
+      audio: !self && (same || tr != null) && crowd <= this.cfg.serverVoiceMax && this.hub.speech.voiceUp(lang),
       failed: !same && tr == null ? (u.fail[q.listen] || (old ? 'history' : 'error')) : undefined,
     };
   }
@@ -578,7 +612,7 @@ export class Room {
   sendAbout(p) {
     const a = this.abouts.get(p.zone);
     if (!a) return this.send(p, { type: 'about', zone: p.zone, id: null });
-    const view = () => { const same = a.src === p.listen, tr = same ? null : (a.tr[p.listen] ?? null), lang = same || tr == null ? a.src : p.listen; return { type: 'about', zone: a.zone, id: a.id, src: a.src, text: a.text, lang, tr, pending: !same && tr == null, audio: this.hub.speech.hasVoice(lang) }; };
+    const view = () => { const same = a.src === p.listen, tr = same ? null : (a.tr[p.listen] ?? null), lang = same || tr == null ? a.src : p.listen; return { type: 'about', zone: a.zone, id: a.id, src: a.src, text: a.text, lang, tr, pending: !same && tr == null, audio: this.hub.speech.voiceUp(lang) }; };
     const lg = p.listen;
     if (a.src === lg || a.tr[lg] != null || !this.spend(a.text.length)) return this.send(p, view());
     this.send(p, view());
