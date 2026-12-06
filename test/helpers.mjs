@@ -4,6 +4,7 @@ import { Translator } from '../server/translate.js';
 import { Speech } from '../server/speech.js';
 import { mockTranslate } from '../server/providers/mock.js';
 import { cfg } from '../server/config.js';
+import { testPhone } from '../server/phone.js';
 
 const quiet = { info() {}, warn() {}, log() {} };
 let phones = 0;
@@ -42,7 +43,7 @@ export function delegate(app, join, space = 'main') {
   ws.on('message', (data) => { const m = JSON.parse(data.toString()); merge(m); got.push(m); for (const w of waiters.slice()) if (w.test(m)) { waiters.splice(waiters.indexOf(w), 1); w.res(m); } });
   // unless a test says otherwise, people enter as delegates with the right pass
   const who = { role: 'delegate', ...join }; if (who.role !== 'visitor' && who.pass === undefined) who.pass = 'Jai Jinendra';
-  if (who.phone === undefined) who.phone = String(9000000000 + (++phones)); // everyone has their own mobile number unless a test says otherwise
+  if (who.phone === undefined) who.phone = testPhone(phones++); // everyone has their own mobile number unless a test says otherwise
   d.ready = new Promise((res, rej) => { ws.once('open', () => { d.send({ type: 'join', ...who }); d.wait((m) => m.type === 'welcome' || m.type === 'refused' || m.type === 'waiting').then((m) => { if (m.type === 'welcome') d.me = m.you; res(m); }, rej); }); ws.once('error', rej); });
   return d;
 }

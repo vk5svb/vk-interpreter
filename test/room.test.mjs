@@ -328,7 +328,7 @@ test('a guide controls only their own room; a muted room opens again when its gu
 test('a visitor has three free entries a day; after that any guide can let them in, each time', async () => {
   const app = await startApp();
   const g = delegate(app, { name: 'Guide', lang: 'en', role: 'guide', charge: 'rtd' }); await g.ready;
-  const come = () => delegate(app, { name: 'Vis', country: 'TH', lang: 'th', role: 'visitor', device: 'phone-1', phone: '98765 43210' });
+  const come = () => delegate(app, { name: 'Vis', country: 'TH', lang: 'th', role: 'visitor', device: 'phone-1', phone: '98201 34567' });
   for (let i = 1; i <= 3; i++) { const v = come(); const w = await v.ready; assert.equal(w.type, 'welcome'); assert.deepEqual(w.visits, { used: i, free: 3 }); v.send({ type: 'leave' }); await v.wait((m) => m.type === 'left'); }
   // fourth time: held at the door, and every guide sees the request
   const v4 = come(); const hold = await v4.ready; assert.equal(hold.type, 'waiting'); assert.equal(hold.guides, 1); assert.match(hold.msg, /3 free entries/);
@@ -465,18 +465,18 @@ test('one person, one phone: a mobile number is needed, can be in the venue once
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sabha-')), app = await startApp({ dataDir: dir });
   const none = delegate(app, { name: 'NoPhone', phone: '' }); assert.equal((await none.ready).code, 'phone');
   const bad = delegate(app, { name: 'Bad', phone: '12ab' }); assert.equal((await bad.ready).type, 'refused');
-  const a = delegate(app, { name: 'Asha', phone: '+91 98765 43210', device: 'phone-A' }); assert.equal((await a.ready).type, 'welcome');
+  const a = delegate(app, { name: 'Asha', phone: '+91 98201 34567', device: 'phone-A' }); assert.equal((await a.ready).type, 'welcome');
   // the same number written differently, from another phone: refused while the first is inside
-  const twin = delegate(app, { name: 'Twin', phone: '098765-43210', device: 'phone-B' }); const r = await twin.ready;
+  const twin = delegate(app, { name: 'Twin', phone: '098201-34567', device: 'phone-B' }); const r = await twin.ready;
   assert.equal(r.type, 'refused'); assert.match(r.msg, /already in the venue/);
   // from the same phone (say the page was closed): the earlier entry is replaced, not doubled
-  const again = delegate(app, { name: 'Asha', phone: '9876543210', device: 'phone-A' }); assert.equal((await again.ready).type, 'welcome');
+  const again = delegate(app, { name: 'Asha', phone: '9820134567', device: 'phone-A' }); assert.equal((await again.ready).type, 'welcome');
   await sleep(80); assert.equal(app.hub.get('naveed.main').countOnline(), 1);
   // once she leaves, the number is free for another phone
   again.send({ type: 'leave' }); await again.wait((m) => m.type === 'left');
-  const later = delegate(app, { name: 'Asha', phone: '9876543210', device: 'phone-B' }); assert.equal((await later.ready).type, 'welcome');
+  const later = delegate(app, { name: 'Asha', phone: '9820134567', device: 'phone-B' }); assert.equal((await later.ready).type, 'welcome');
   await app.stop();
-  const saved = fs.readFileSync(path.join(dir, 'state.json'), 'utf8'); assert.ok(!saved.includes('9876543210'), 'only a fingerprint of the number is kept'); assert.match(saved, /"phone":"ph-/);
+  const saved = fs.readFileSync(path.join(dir, 'state.json'), 'utf8'); assert.ok(!saved.includes('9820134567'), 'only a fingerprint of the number is kept'); assert.match(saved, /"phone":"ph-/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -485,6 +485,7 @@ test('each session lasts two and a half hours: a reminder five minutes before, t
   const d = delegate(app, { name: 'Dev', lang: 'hi' }), h = delegate(app, { name: 'Host', lang: 'en', key: 'host-secret' });
   const w = await d.ready, wh = await h.ready;
   assert.ok(Math.abs(w.you.until - Date.now() - 150 * 60e3) < 5000, 'the welcome says when the session ends'); assert.equal(wh.you.until, undefined, 'organisers have no limit');
+  assert.ok(w.you.left > 150 * 60e3 - 5000 && w.you.left <= 150 * 60e3, 'and how much time is left, for the countdown'); assert.equal(wh.you.left, undefined);
   room.tick(Date.now() + 146 * 60e3);
   assert.match((await d.wait((m) => m.type === 'notice')).msg, /ends in 4 minutes/);
   room.tick(Date.now() + 151 * 60e3);
@@ -536,5 +537,32 @@ test('QR codes for visitors: one for Android, one for iPhone, both open the venu
   const a = await app.api('/api/qr?as=visitor&d=android'), i = await app.api('/api/qr?as=visitor&d=ios'), x = await app.api('/api/qr?as=admin&d=windows');
   assert.equal(a.res.headers.get('x-join-url'), `${app.base}/?as=visitor&d=android`); assert.equal(i.res.headers.get('x-join-url'), `${app.base}/?as=visitor&d=ios`);
   assert.equal(x.res.headers.get('x-join-url'), `${app.base}/`); assert.notEqual(a.body, i.body);
+  await app.stop();
+});
+
+test('a visitor cannot get past the free-entry limit by typing another number or clearing the browser', async () => {
+  const app = await startApp();
+  const g = delegate(app, { name: 'Guide', lang: 'en', role: 'guide', charge: 'rtd' }); await g.ready;
+  const as = (device, phone) => delegate(app, { name: 'Vis', lang: 'en', role: 'visitor', device, phone });
+  for (let i = 0; i < 3; i++) { const v = as('dev-A', '9820134567'); assert.equal((await v.ready).type, 'welcome'); v.send({ type: 'leave' }); await v.wait((m) => m.type === 'left'); }
+  assert.equal((await as('dev-A', '9123456780').ready).type, 'waiting', 'same phone, a different number typed');
+  assert.equal((await as('dev-B', '9820134567').ready).type, 'waiting', 'same number, a different browser');
+  assert.equal((await as('dev-C', '9820134999').ready).type, 'welcome', 'a genuinely new visitor is still welcome');
+  await app.stop();
+});
+
+test('the server gives each browser its own cookie, and counts a visitor\'s entries against it too', async () => {
+  const { WebSocket } = await import('ws'); const { testPhone } = await import('../server/phone.js');
+  const app = await startApp(); let cookie = '', n = 900;
+  const come = () => new Promise((res) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${app.port}/ws?venue=naveed&space=main`, { headers: cookie ? { Cookie: cookie } : {} });
+    ws.on('upgrade', (r) => { const c = r.headers['set-cookie']; if (c) cookie = c[0].split(';')[0]; });
+    ws.on('open', () => ws.send(JSON.stringify({ type: 'join', role: 'visitor', name: 'Vis', lang: 'en', device: `fresh-${n}`, phone: testPhone(n++) }))); // a new browser id and a new number every time
+    ws.on('message', (d) => { const m = JSON.parse(d); if (m.type === 'welcome') { ws.send('{"type":"leave"}'); } if (m.type === 'left' || m.type === 'waiting' || m.type === 'refused') { res(m.type); ws.close(); } });
+  });
+  assert.equal(await come(), 'left'); assert.match(cookie, /^si_dev=[\w-]{8,40}$/, 'a cookie is set on the first visit');
+  assert.equal(await come(), 'left'); assert.equal(await come(), 'left');
+  assert.equal(await come(), 'waiting', 'fourth entry with the same cookie is held for a guide, whatever number is typed');
+  cookie = ''; assert.equal(await come(), 'left', 'another browser is not affected');
   await app.stop();
 });
