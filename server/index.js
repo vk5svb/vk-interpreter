@@ -1,4 +1,5 @@
 // Sabha Interpreter server: serves the web app, a small REST API and the live connection for the venue.
+import { randomUUID } from 'node:crypto';
 import http from 'http';
 import fs from 'fs';
 import path from 'path';
@@ -132,6 +133,7 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
   }
   const config = () => ({
     app: cfg.appName,
+    liveUrl: cfg.liveUrl || undefined,
     engines: { translate: translator.status(), voices: speech.tts.map((p) => p.name), serverStt: speech.canRecognize, test: cfg.mock },
     ok: { translate: cfg.mock || translator.providers.some((p) => p.name !== 'mymemory'), voices: speech.tts.length > 0 },
     limits: { maxText: cfg.maxText, visitorFreeEntries: cfg.visitorFreeEntries, sessionMinutes: cfg.sessionMinutes, requirePhone: cfg.requirePhone },
@@ -239,8 +241,12 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
   server.on('upgrade', (req, socket, head) => {
     const url = new URL(req.url, 'http://x');
     if (url.pathname !== '/ws') return socket.destroy();
-    wss.handleUpgrade(req, socket, head, (ws) => onSocket(ws, url.searchParams.get('venue'), url.searchParams.get('space')));
+    const ck = /(?:^|;\s*)si_dev=([\w-]{8,40})/.exec(req.headers.cookie || '');
+    req.cookieId = ck ? ck[1] : randomUUID();
+    req.ip = String(req.headers['x-forwarded-for'] || req.socket.remoteAddress || '').split(',')[0].trim();
+    wss.handleUpgrade(req, socket, head, (ws) => { ws.cookieId = req.cookieId; ws.ip = req.ip; onSocket(ws, url.searchParams.get('venue'), url.searchParams.get('space')); });
   });
+  wss.on('headers', (headers, req) => { if (!/si_dev=/.test(req.headers.cookie || '')) headers.push(`Set-Cookie: si_dev=${req.cookieId}; Max-Age=31536000; Path=/; SameSite=Lax; HttpOnly`); });
   function onSocket(ws, venueId, spaceName) {
     const room = hub.space(venueId, spaceName || 'main'); let me = null, waiting = null;
     ws.alive = true; ws.on('pong', () => { ws.alive = true; });
@@ -252,6 +258,7 @@ export async function createApp({ engines = buildEngines(), venues = loadVenues(
       if (!me) {
         if (m.type === 'cancel' && waiting) { room.dropRequest(waiting); waiting = null; return; }
         if (m.type !== 'join' || waiting) return;
+        m.cookie = ws.cookieId; m.ip = ws.ip; // set by the server: the browser cannot choose these
         const r = room.join(ws, m, (p) => { me = p; waiting = null; }); // the callback runs if a guide lets a waiting visitor in
         if (r.error) return ws.send(JSON.stringify({ type: 'refused', msg: r.error, code: r.code }));
         if (r.waiting) { waiting = r.waiting; return; }

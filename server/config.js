@@ -17,6 +17,7 @@ export const cfg = {
   geminiTts: (e.GEMINI_TTS || 'on') !== 'off',
   delegatePass: e.DELEGATE_PASS || 'Jai Jinendra', // what delegates type to enter
   guidePass: e.GUIDE_PASS || e.DELEGATE_PASS || 'Jai Jinendra', // what guides type to enter
+  visitorIpEntries: num(e.VISITOR_IP_ENTRIES, 0), // optional cap per network address a day (0 = off; shared Wi-Fi makes a low cap unfair)
   visitorFreeEntries: num(e.VISITOR_FREE_ENTRIES, 3), // times a day a visitor may enter before a guide must let them in
   hostKey: e.HOST_KEY || e.ADMIN_KEY || '',       // organisers open the app with ?host=<this> for host tools
   googleTtsPrefer: (e.GOOGLE_TTS_PREFER || 'Wavenet,Neural2,Standard').split(',').map((s) => s.trim()).filter(Boolean),
@@ -32,8 +33,11 @@ export const cfg = {
   translateOrder: (e.TRANSLATE_ORDER || 'sarvam,google,gemini,azure,mymemory').split(',').map((s) => s.trim()).filter(Boolean),
 
   dataDir: e.DATA_DIR === undefined ? 'data' : e.DATA_DIR, // where lasting state is kept; set DATA_DIR= (empty) to keep nothing
+  liveUrl: (e.LIVE_URL || '').replace(/\/+$/, '').replace(/^http/, 'ws'), // only when the pages are served from another address than this server (Firebase Hosting in front): where the live connection goes, e.g. wss://sabha-xxxx.a.run.app
   publicUrl: (e.PUBLIC_URL || '').replace(/\/+$/, ''),     // the address printed in QR codes; empty = the address the page was opened on
   maxPeople: num(e.MAX_PEOPLE, 5000),             // people in one space at the same time
+  phoneRegion: (e.PHONE_REGION || 'IN').toUpperCase(), // a number typed without + is read as a number of this country first
+  phoneStrict: (e.PHONE_STRICT || 'on') !== 'off',   // also refuse made-up numbers such as 9999999999 or 1234567890
   requirePhone: (e.REQUIRE_PHONE || 'on') !== 'off', // everyone enters a mobile number; a number can be in the venue once
   sessionMinutes: num(e.SESSION_MINUTES, 150),     // each person's time in the venue before they are returned to the welcome screen; 0 = no limit
   serverVoiceMax: num(e.SERVER_VOICE_MAX, 150),    // above this many people in one room, listeners there use their device's own voice

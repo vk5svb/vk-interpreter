@@ -9,6 +9,7 @@
 // (A "host" is an organiser who opened the app with the host key: a guide for every room, plus the record.)
 import { randomBytes, createHash } from 'crypto';
 import { isLang, speechLocale } from './languages.js';
+import { checkPhone } from './phone.js';
 
 const rid = (n = 9) => randomBytes(n).toString('base64url');
 const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
@@ -18,12 +19,6 @@ export const samePass = (a, b) => { const n = (s) => String(s ?? '').normalize('
 const ROOM_CARDS = 80; // people of a room that are sent to (and drawn for) each person in it; beyond that only the count grows
 const HISTORY = 15, HISTORY_AGE = 6 * 3600e3, LOG_MAX = 4000, AUDIO_KEEP = 150, REQUEST_TTL = 15 * 60e3, RECONNECT_HOLD = 20000;
 
-/** A mobile number reduced to its digits, so "+91 98765 43210", "098765-43210" and "9876543210" are one number. '' if it is not a number. */
-export function phoneDigits(raw) {
-  let d = String(raw ?? '').replace(/\D/g, '').replace(/^0+/, '');
-  if (d.length === 12 && d.startsWith('91')) d = d.slice(2); // India, with or without the country code
-  return d.length >= 7 && d.length <= 15 ? d : '';
-}
 /** Seat positions for a room: a grid inside it, ordered from its focus point outwards. */
 export function seatSlots(zone) {
   const [x0, z0, x1, z1] = zone.seatRect || [zone.rect[0] + 1.2, zone.rect[1] + 1.2, zone.rect[2] - 1.2, zone.rect[3] - 1.2];
@@ -60,11 +55,15 @@ export class Hub {
   }
   get(code) { return this.rooms.get(String(code || '')); }
   /** Counts a visitor's entry. Returns false once today's free entries are used up. */
-  visitorEnters(device) {
-    const today = new Date().toDateString(); let v = this.visits.get(device);
-    if (!v || v.day !== today) { v = { day: today, used: 0 }; this.visits.set(device, v); }
-    if (v.used >= this.cfg.visitorFreeEntries) return false;
-    v.used++; this.save(); return true;
+  visitorEnters(keys, ipKey) {
+    // a visitor is counted against every identity we can see: mobile number, browser id, server cookie, and (if set) the network address.
+    // Changing one of them (another typed number, cleared browser data) does not help while another is already used up.
+    const today = new Date().toDateString(), list = [...new Set([].concat(keys).filter(Boolean))].map((k) => [k, this.cfg.visitorFreeEntries]);
+    if (ipKey && this.cfg.visitorIpEntries > 0) list.push([ipKey, this.cfg.visitorIpEntries]);
+    const rows = list.map(([k, max]) => { let v = this.visits.get(k); if (!v || v.day !== today) { v = { day: today, used: 0 }; this.visits.set(k, v); } return [v, max]; });
+    if (rows.some(([v, max]) => v.used >= max)) return false;
+    for (const [v] of rows) v.used++;
+    this.save(); return true;
   }
   /** What is written to disk: entry counts, and for each space its people, muted rooms and guide notes. */
   snapshot() {
@@ -74,8 +73,10 @@ export class Hub {
   save() { this.store?.request(() => this.snapshot(), this.crowd() > 800 ? 20000 : 1500); }
   crowd() { let n = 0; for (const r of this.rooms.values()) n += r.count; return n; }
   /** The number itself is never kept: only this fingerprint of it, which is enough to tell "same number" from "different number". */
-  phoneKey(raw) { const d = phoneDigits(raw); return d ? 'ph-' + createHash('sha256').update(`${this.cfg.hostKey || 'sabha'}:${d}`).digest('base64url').slice(0, 16) : ''; }
-  visitsUsed(device) { const v = this.visits.get(device); return v && v.day === new Date().toDateString() ? v.used : 0; }
+  phoneKey(e164) { return e164 ? 'ph-' + createHash('sha256').update(`${this.cfg.hostKey || 'sabha'}:${e164}`).digest('base64url').slice(0, 16) : ''; }
+  /** Checks a typed mobile number against the rules of its country. { ok, e164 } or { ok: false, error }. */
+  checkPhone(raw, country) { return checkPhone(raw, country, this.cfg.phoneRegion, this.cfg.phoneStrict); }
+  visitsUsed(...keys) { const t = new Date().toDateString(); return Math.max(0, ...keys.flat().filter(Boolean).map((k) => { const v = this.visits.get(k); return v && v.day === t ? v.used : 0; })); }
   sweep() {
     const now = Date.now();
     for (const room of this.rooms.values()) {
@@ -99,7 +100,7 @@ export class Room {
   /** The lasting part of this room: people (so a reload or restart brings them back to their seat and role), mutes, guide notes. */
   snapshot() {
     const ctls = {}; for (const [z, c] of this.ctls) ctls[z] = { muteAll: c.muteAll, allowed: [...c.allowed], muted: [...c.muted], hands: c.hands };
-    const people = [...this.people.values()].map((p) => ({ id: p.id, token: p.token, name: p.name, country: p.country, speak: p.speak, listen: p.listen, role: p.role, device: p.device, phone: p.phone, joined: p.joined, avatar: p.avatar, charge: p.charge, zone: p.zone, seat: p.seat }));
+    const people = [...this.people.values()].map((p) => ({ id: p.id, token: p.token, name: p.name, country: p.country, speak: p.speak, listen: p.listen, role: p.role, device: p.device, phone: p.phone, keys: p.keys, joined: p.joined, avatar: p.avatar, charge: p.charge, zone: p.zone, seat: p.seat }));
     const abouts = [...this.abouts.values()].filter((a) => !this.zone(a.zone)?.about || a.text !== this.zone(a.zone).about).map((a) => ({ zone: a.zone, src: a.src, text: a.text }));
     return { people, ctls, abouts };
   }
@@ -124,7 +125,7 @@ export class Room {
     for (const p of s.people || []) {
       if (!this.zone(p.zone) || !p.id || !p.token) continue;
       // offline for now: they get a couple of minutes to reconnect before they are forgotten
-      this.people.set(p.id, { joined: now, phone: '', ...p, key: p.phone || p.device, ws: null, online: false, gone: now + 60000, sent: [], graceUntil: 0 });
+      this.people.set(p.id, { joined: now, phone: '', keys: [], ...p, key: p.phone || p.device, ws: null, online: false, gone: now + 60000, sent: [], graceUntil: 0 });
     }
     for (const [z, c] of Object.entries(s.ctls || {})) if (this.zone(z)) this.ctls.set(z, { muteAll: !!c.muteAll, allowed: new Set(c.allowed), muted: new Set(c.muted), hands: c.hands || [] });
     for (const a of s.abouts || []) if (this.zone(a.zone)) this.setAbout(a.zone, a.text, a.src);
@@ -259,18 +260,21 @@ export class Room {
     if (role === 'delegate' && !samePass(m.pass, this.cfg.delegatePass)) return { error: 'That pass is not right. Delegates enter with the pass given by the organisers.', code: 'pass' };
     if (role === 'guide' && !samePass(m.pass, this.cfg.guidePass)) return { error: 'That pass is not right. Guides enter with the guide pass.', code: 'pass' };
     if (this.countOnline() >= this.cfg.maxPeople) return { error: 'The venue is full right now. Please try again in a few minutes.' };
-    const who = { name, country: clean(m.country, 2).toUpperCase(), lang: isLang(m.lang) ? m.lang : 'en', avatar: m.avatar, zone: m.zone, charge: m.charge, device: clean(m.device, 48) || `anon-${rid(6)}`, phone: this.hub.phoneKey(m.phone) };
-    // one person, one phone: a mobile number can be in the venue once
+    const who = { name, country: clean(m.country, 2).toUpperCase(), lang: isLang(m.lang) ? m.lang : 'en', avatar: m.avatar, zone: m.zone, charge: m.charge, device: clean(m.device, 48) || `anon-${rid(6)}`, phone: '', cookie: clean(m.cookie, 40), ip: clean(m.ip, 64) };
+    // one person, one phone: a real mobile number, which can be in the venue once
+    const ph = host ? { ok: false } : this.hub.checkPhone(m.phone, who.country);
+    if (ph.ok) who.phone = this.hub.phoneKey(ph.e164);
     if (this.cfg.requirePhone && !host) {
-      if (!who.phone) return { error: 'Please enter your mobile number (digits only, 7 to 15 of them).', code: 'phone' };
+      if (!ph.ok) return { error: ph.error, code: 'phone' };
       for (const q of [...this.people.values()]) {
         if (q.phone !== who.phone) continue;
         if (q.online && q.device !== who.device) return { error: 'This mobile number is already in the venue on another phone. Tap Leave there first, then enter here.', code: 'phone' };
         this.forget(q); // the same person coming back (same phone, or the other one is gone): the earlier entry is closed
       }
     }
-    who.key = who.phone || who.device; // what a visitor's free entries are counted against
-    if (role === 'visitor' && !this.hub.visitorEnters(who.key)) {
+    who.key = who.phone || who.device; // what a visitor's free entries are shown against
+    who.keys = [who.phone, 'dv-' + who.device, who.cookie && 'ck-' + who.cookie];
+    if (role === 'visitor' && !this.hub.visitorEnters(who.keys, who.ip && 'ip-' + who.ip)) {
       for (const r of this.requests.values()) if (r.m.key === who.key) this.dropRequest(r); // one open request per person
       const req = { id: rid(6), ws, m: who, ts: Date.now(), onAdmit };
       this.requests.set(req.id, req);
@@ -283,7 +287,7 @@ export class Room {
   }
   enter(ws, who, role) {
     const p = {
-      id: rid(6), token: rid(12), name: who.name, country: who.country, speak: who.lang, listen: who.lang, role, device: who.device, phone: who.phone || '', key: who.key || who.device, joined: Date.now(),
+      id: rid(6), token: rid(12), name: who.name, country: who.country, speak: who.lang, listen: who.lang, role, device: who.device, phone: who.phone || '', key: who.key || who.device, keys: who.keys || [], joined: Date.now(),
       avatar: this.avatarOf(who.avatar, who.country), charge: role === 'guide' && this.zone(who.charge) ? who.charge : null,
       zone: null, seat: null, ws, online: true, gone: 0, sent: [], graceUntil: 0,
     };
@@ -296,8 +300,8 @@ export class Room {
   avatarOf(a, country) { return a === 'flag' && country ? 'flag' : (/^#[0-9a-f]{6}$/i.test(a || '') ? a.toLowerCase() : (a === 'lang' || !country ? 'lang' : 'flag')); }
   welcome(p) {
     this.send(p, { type: 'welcome', space: this.code, state: this.state(p), history: this.history(p),
-      you: { id: p.id, token: p.token, role: p.role, name: p.name, country: p.country, lang: p.speak, zone: p.zone, charge: p.charge, avatar: p.avatar, until: this.until(p) || undefined },
-      visits: p.role === 'visitor' ? { used: this.hub.visitsUsed(p.key || p.device), free: this.cfg.visitorFreeEntries } : undefined });
+      you: { id: p.id, token: p.token, role: p.role, name: p.name, country: p.country, lang: p.speak, zone: p.zone, charge: p.charge, avatar: p.avatar, until: this.until(p) || undefined, left: this.until(p) ? Math.max(0, this.until(p) - Date.now()) : undefined },
+      visits: p.role === 'visitor' ? { used: this.hub.visitsUsed(p.keys), free: this.cfg.visitorFreeEntries } : undefined });
     this.backfill(p); this.sendAbout(p);
   }
   // visitors who must be let in by a guide
