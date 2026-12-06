@@ -29,8 +29,21 @@ const mayTalk = () => { const c = person(S.me && S.me.id); return !!c && c.can; 
 const room = (id) => S.rooms[id] || {};
 const MIC_SVG = '<path d="M12 15a3.5 3.5 0 0 0 3.5-3.5v-6a3.5 3.5 0 0 0-7 0v6A3.5 3.5 0 0 0 12 15zm6.5-3.5a1 1 0 0 0-2 0 4.5 4.5 0 0 1-9 0 1 1 0 0 0-2 0 6.5 6.5 0 0 0 5.5 6.4V20H8.5a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2H13v-2.1a6.5 6.5 0 0 0 5.5-6.4z"/><line class="slash" x1="4" y1="3" x2="20" y2="21"/>';
 function micIcon() { const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'mic on'); svg.setAttribute('role', 'img'); svg.innerHTML = MIC_SVG; return svg; }
-/** The next room on the route, after the one you are in. */
-const nextZone = () => { const zs = S.venue.zones, i = zs.findIndex((z) => z.id === (S.me && S.me.zone)); return i >= 0 && i < zs.length - 1 ? zs[i + 1] : null; };
+/** The next room on the route after the one you are in (step 1), or the one before it (step -1). */
+const nearZone = (step) => { const zs = S.venue.zones, i = zs.findIndex((z) => z.id === (S.me && S.me.zone)); return (i >= 0 && zs[i + step]) || null; };
+const nextZone = () => nearZone(1), prevZone = () => nearZone(-1);
+
+// ---------------------------------------------------------------- time left in this visit: a countdown that is always on screen
+/** 9000000 ms -> "2:30:00". */
+export const clock = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)), p = (n) => String(n).padStart(2, '0'); return `${Math.floor(s / 3600)}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`; };
+function tickTimer() {
+  const box = $('#timer'), end = S.me && S.endAt;
+  if (!end) { box.hidden = true; return; }
+  const left = end - Date.now();
+  box.hidden = false; $('#timer-left').textContent = clock(left);
+  box.classList.toggle('soon', left <= 15 * 60e3 && left > 5 * 60e3); box.classList.toggle('last', left <= 5 * 60e3);
+}
+setInterval(tickTimer, 1000);
 const wide = () => window.innerWidth > 860;
 
 /** True when this part of the screen already shows exactly this data. The venue sends an update whenever anything
@@ -38,7 +51,7 @@ const wide = () => window.innerWidth > 860;
 function unchanged(node, data) { const sig = JSON.stringify(data); if (node.dataset.sig === sig) return true; node.dataset.sig = sig; return false; }
 
 function gone(title, msg) {
-  S.closed = true; stopTalking(true); voice.stop();
+  S.closed = true; S.endAt = 0; stopTalking(true); voice.stop();
   $('#gone-title').textContent = title; $('#gone-msg').textContent = msg; $('#gone').hidden = false;
   for (const d of $$('dialog[open]')) d.close();
 }
@@ -128,7 +141,7 @@ function setupJoin() {
     e.preventDefault(); voice.unlock();
     const j = { role, name: $('#j-name').value.trim(), country: country.value, lang: $('#j-lang').value, avatar: joinAvatar.value, charge: role === 'guide' ? $('#j-charge').value || undefined : undefined, device: deviceId(), phone: needPhone ? $('#j-phone').value.trim() : undefined };
     if (!j.name) { $('#join-err').textContent = 'Please enter your name.'; return; }
-    if (needPhone && j.phone.replace(/\D/g, '').length < 7) { $('#join-err').textContent = 'Please enter your mobile number.'; $('#j-phone').focus(); return; }
+    if (needPhone) { const bad = phoneProblem(j.phone); if (bad) { $('#join-err').textContent = bad; $('#j-phone').focus(); return; } }
     if (role !== 'visitor' && !HOST_KEY && !$('#j-pass').value.trim()) { $('#join-err').textContent = 'Please enter the pass.'; $('#j-pass').focus(); return; }
     store.set('si:profile', j); // the pass itself is kept only for this browser tab
     $('#join-err').textContent = ''; $('#join-go').disabled = true; $('#join-go').textContent = 'Entering…';
@@ -159,7 +172,7 @@ async function testSound(langId, country, out, btn) {
 function connect(join) {
   if (S.closed) return;
   S.join = join;
-  const ws = S.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws?venue=${encodeURIComponent(S.venueId)}&space=${encodeURIComponent(SPACE)}`);
+  const ws = S.ws = new WebSocket(`${S.cfg.liveUrl || `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`}/ws?venue=${encodeURIComponent(S.venueId)}&space=${encodeURIComponent(SPACE)}`);
   ws.onopen = () => { ws.send(JSON.stringify({ type: 'join', ...join, resume: S.resume || undefined, key: HOST_KEY || undefined, zone: S.me ? S.me.zone : (join.zone || params.get('room') || undefined) })); };
   ws.onmessage = (e) => { let m; try { m = JSON.parse(e.data); } catch { return; } const h = on[m.type]; if (h) h(m); };
   ws.onclose = () => {
@@ -174,10 +187,21 @@ function connect(join) {
   clearInterval(S.pinger); S.pinger = setInterval(() => send({ type: 'ping' }), 20000);
 }
 
+/** A first check of the mobile number on the phone itself, so obvious slips are caught at once. The server makes the real check. */
+export function phoneProblem(typed) {
+  const t = String(typed || '').trim(), d = t.replace(/\D/g, '');
+  if (!d) return 'Please enter your mobile number.';
+  if (/[^\d\s+().-]/.test(t)) return 'A mobile number has only digits.';
+  if (d.length < 7) return 'That mobile number is too short.';
+  if (d.length > 15) return 'That mobile number is too long.';
+  return '';
+}
+
 // ---------------------------------------------------------------- messages from the server
 const on = {
   welcome(m) {
     const first = !S.me; S.me = { ...m.you }; S.code = m.space; S.retry = 0;
+    S.endAt = m.you.left != null ? Date.now() + m.you.left : 0; tickTimer();
     store.set(sessionKey(), { ...S.join, pid: m.you.id, token: m.you.token, zone: m.you.zone }, sessionStorage);
     if ($('#join').open) $('#join').close();
     $('#waiting').hidden = true; $('#join-form').hidden = false; $('#join-go').disabled = false; $('#join-go').textContent = 'Enter the venue';
@@ -240,12 +264,12 @@ const on = {
 /** After Leave: forget this visit and show the welcome screen again. */
 function backToWelcome(msg) {
   store.del(sessionKey(), sessionStorage); stopTalking(true); voice.stop(); hideLive(); dropSocket();
-  S.me = null; S.people = []; S.floors = {}; S.rooms = {}; S.requests = []; S.about = null; S.seen.clear();
+  S.me = null; S.endAt = 0; tickTimer(); S.people = []; S.floors = {}; S.rooms = {}; S.requests = []; S.about = null; S.seen.clear();
   $('#log').textContent = ''; $('#empty').hidden = false; $('#here').textContent = ''; delete $('#here').dataset.sig; delete $('#guide-bar').dataset.sig; $('#guide-bar').hidden = true; $('#room-note').hidden = true; $('#about').hidden = true;
   $('#room-name').textContent = '…'; $('#room-sub').textContent = 'You have left the venue.'; $('#where-name').textContent = '…'; $('#me-name').textContent = 'Me';
   for (const d of $$('dialog[open]')) d.close();
   map.update({ people: [], me: null, floors: {}, rooms: {} }); map.view('venue'); pressView('venue'); renderRooms(); closeRooms();
-  $('#copy-chat').hidden = true; $('#next-room').hidden = true;
+  $('#copy-chat').hidden = true; $('#next-room').hidden = true; $('#prev-room').hidden = true;
   showJoin(msg || '');
 }
 
@@ -371,6 +395,7 @@ function renderRoom() {
   $('#where-name').textContent = z.name; $('#room-name').textContent = `${S.venue.zones.indexOf(z) + 1}. ${z.name}`;
   $('#room-sub').textContent = (z.sub ? z.sub + ' · ' : '') + (total <= 1 ? 'You are the only one here right now.' : `${count(total, 'person', 'people')} here` + (extra ? '' : `, speaking ${count(langs.size, 'language', 'languages')}`));
   const nx = nextZone(), nb = $('#next-room'); nb.hidden = !nx; if (nx) { nb.textContent = `Next: ${nx.name} ▶`; nb.onclick = () => goTo(nx.id); }
+  const pv = prevZone(), pb = $('#prev-room'); pb.hidden = !pv; if (pv) { pb.title = `Previous: ${pv.name}`; pb.setAttribute('aria-label', `Go back to the previous room: ${pv.name}`); pb.onclick = () => goTo(pv.id); }
   $('#copy-chat').hidden = S.me.role === 'visitor';
   const order = (p) => (p.id === S.me.id ? 16 : 0) + (p.id === f.speaker ? 8 : 0) + (p.hand ? 4 : 0) + (isGuide(p) ? 2 : 0) + (p.role === 'delegate' ? 1 : 0);
   const box = $('#here'), mutedNow = !!room(z.id).muteAll;
@@ -500,7 +525,7 @@ function showPerson(id) {
 function openMe() {
   if (!S.me) return;
   const c = zoneOf(S.me.charge);
-  $('#me-title').textContent = S.me.name; $('#me-sub').textContent = [ROLE_NAMES[S.me.role] + (c ? ` of ${c.name}` : ''), countryName(S.me.country), S.me.until ? `session ends at ${timeOf(S.me.until)}` : ''].filter(Boolean).join(' · ');
+  $('#me-title').textContent = S.me.name; $('#me-sub').textContent = [ROLE_NAMES[S.me.role] + (c ? ` of ${c.name}` : ''), countryName(S.me.country), S.endAt ? `session ends at ${timeOf(S.endAt)}` : ''].filter(Boolean).join(' · ');
   fillLanguageSelect($('#m-lang'), S.cfg, S.me.lang);
   $('#mf-charge').hidden = S.me.role !== 'guide'; fillRoomSelect($('#m-charge'), S.me.charge, 'No room');
   meAvatar = avatarPicker($('#m-avatar'), S.me.country, S.me.avatar === 'lang' ? (S.me.country ? 'flag' : AVATAR_COLORS[5]) : S.me.avatar);
