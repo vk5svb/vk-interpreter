@@ -90,6 +90,8 @@ The app keeps a live connection open, so it runs as one small Node service (Verc
 3. Enter the keys as environment variables. Set `HOST_KEY` to a password of your choice.
 4. Open `/setup.html` on your address and check everything is green.
 
+Other hosts (Google Cloud Run with or without Firebase Hosting, a Google Compute Engine machine) are in `docs/HOSTING.md`; a `Dockerfile` and `firebase.json` are included.
+
 A free instance sleeps after 15 minutes with nobody connected, can restart at any time, and loses its files each time, so the saved record and guide actions do not survive there. For a real event use a paid instance with a **persistent disk**: in Render, open the service > **Disks** > add a disk with mount path `/var/data`, then set the environment variable `DATA_DIR=/var/data`. (`render.yaml` has these lines ready, commented out.)
 
 ## For organisers
@@ -129,10 +131,16 @@ the rooms are drawn as coloured floors. Open it with `?venue=<id>` or set `DEFAU
 ## Mixed languages, the route, and crowds
 
 - **Mixed speech.** People rarely speak purely the language they chose: Hinglish, Kanglish, Tanglish, English words in a Hindi sentence, Hindi typed in Latin letters, or plain English from someone who chose Kannada. The server spots this from the letters and sends such lines to Gemini first (it is told to understand the sentence as a whole); Google and Azure are then asked to detect the language themselves instead of trusting the chosen one. Best results need a Gemini key.
-- **The route.** Rooms are listed and numbered in the order of the layout's guided tour (Registration, Introduction, the seven domains, Central Vistara, Dhruv Khel, Nyay Setu, then the rest), orange arrows on the floor show the way, and a Next button walks to the next room. The route is `tour` in `venue.json`.
+- **The route.** Rooms are listed and numbered in the order of the layout's guided tour (Registration, Introduction, the seven domains, Central Vistara, Dhruv Khel, Nyay Setu, then the rest), orange arrows on the floor show the way, and Next and Previous buttons walk one room forward or back. The route is `tour` in `venue.json`.
 - **Rooms at a glance.** The list of rooms shows, for every room, how many people are in it and a microphone: green = open, red = someone is speaking, crossed = muted by the guide. The map has My room, Whole venue and Top view, and + / − buttons.
 - **iPhones.** Speech works in Safari with the phone's own recogniser. In other iPhone browsers, or when Dictation is off or the language is not offered, the app records short clips and the server recognises them (needs a Google or Gemini key). Sound is unlocked by the Test sound tap; the silent switch must be off for the phone's own voice.
 - **Crowds.** Everyone receives a few numbers about every room, and the people (at most 80) only of the room they stand in, sent as changes. A phrase is translated once per language and put into one message per language. In a room with more than `SERVER_VOICE_MAX` (150) people, listeners use their phone's own voice so the server does not send audio to thousands. `node tools/load.mjs 5000 http://localhost:3000` checks a server with pretend visitors: on a 2-core test machine, 10,000 people at once (6,000 in one hall) received each phrase within about 0.1 s, with test translations and no real phones. That is one server; beyond roughly that, or for 1 lakh people at the same moment, the venue would have to be split over several servers, which this code does not do.
+
+## One person, one phone, and the time limit
+
+- **Mobile number.** Everyone enters their mobile number. It must be a real mobile number of its country (rules from libphonenumber: for India, 10 digits starting with 6 to 9; from abroad, written with + and the country code). Made-up numbers such as 9999999999, 1234567890 or 9876543210 are refused (`PHONE_STRICT=off` allows them). A number can be in the venue once. Only a fingerprint of the number is kept, never the number. No SMS code is sent, so this does not prove the number is the person's own; `docs/HOSTING.md` says what an SMS code would need.
+- **Visitor entries.** A visitor's free entries are counted against the mobile number, the browser's ID and a cookie set by the server, so typing another number or clearing the browser alone does not give new entries.
+- **Time limit.** Each visit lasts `SESSION_MINUTES` (150). A countdown is always on screen under the room name; it turns amber at 15 minutes and red at 5, a reminder appears 5 minutes before the end, and then the person is back at the welcome screen. Organisers have no limit.
 
 ## Limits and safety
 
@@ -146,10 +154,10 @@ the rooms are drawn as coloured floors. Open it with `?venue=<id>` or set `DEFAU
 npm test
 ```
 
-44 tests: the Thai-delegate case, per-language fan-out, the three kinds of people and their passes,
+51 tests: the Thai-delegate case, per-language fan-out, the three kinds of people and their passes,
 a visitor being listen-only, a guide muting a room and answering a raised hand, visitor entry limits,
 leaving, walking between rooms, domain explanations, turn-taking, the microphone staying on, reconnecting,
-saved state and record across a restart, join QR codes, engine failure, the
+saved state and record across a restart, join QR codes, the mobile number check, the countdown, engine failure, the
 request format of every engine (against a recorded stand-in, not the live services), and the setup check.
 
 ## Layout of the code
@@ -159,11 +167,14 @@ server/index.js        web server, REST, live connection, setup check
 server/rooms.js        the venue space: people, rooms, turns, fan-out, explanations
 server/translate.js    engine choice, batching, cache, fallback
 server/speech.js       server voices and fallback recognition
+server/phone.js        the mobile number check
 server/providers/      one small file per engine
 server/languages.js    the language list (about 100, plus whatever Google adds)
 public/index.html      the app          public/setup.html   the setup check
 public/venues/naveed/  the 3D layout and its rooms
 public/flags/          small flag pictures (flag-icons, MIT licence)
+docs/HOSTING.md        Render, Google Cloud Run / Firebase, Compute Engine; SMS codes
+Dockerfile, firebase.json   for the Google routes (Render does not need them)
 ```
 
 three.js r128 is included under the MIT licence (`public/vendor/THREE-LICENSE.txt`).

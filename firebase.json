@@ -1,0 +1,10 @@
+{
+  "hosting": {
+    "public": "public",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      { "source": "/api/**", "run": { "serviceId": "sabha-interpreter", "region": "asia-south1" } },
+      { "source": "/healthz", "run": { "serviceId": "sabha-interpreter", "region": "asia-south1" } }
+    ]
+  }
+}
