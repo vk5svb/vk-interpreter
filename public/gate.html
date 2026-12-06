@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Entrance gate · Sabha Interpreter</title>
+<style>
+  :root{--ink:#1d1b4b;--accent:#e8891a}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:var(--ink);color:#fff;font-family:'IBM Plex Sans','Noto Sans','Segoe UI',Arial,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;text-align:center}
+  h1{font-family:Marcellus,Georgia,serif;font-weight:400;font-size:clamp(26px,4.2vw,56px);margin:0 0 8px}
+  .lead{margin:0 0 22px;font-size:clamp(15px,1.9vw,26px);color:#dfe1f7}
+  .codes{display:flex;gap:clamp(16px,3vw,52px);flex-wrap:wrap;justify-content:center}
+  .card{background:#fff;color:var(--ink);border-radius:22px;padding:16px;width:min(42vw,440px,88vw)}
+  .card svg{width:100%;height:auto;display:block}
+  .card b{display:block;font-size:clamp(18px,2.3vw,32px);margin-top:6px}
+  .card span{color:#555;font-size:clamp(13px,1.4vw,18px)}
+  .note{margin-top:22px;font-size:clamp(13px,1.3vw,17px);color:#aeb1d6;max-width:900px}
+  .msg{font-size:clamp(16px,2vw,24px);max-width:720px;line-height:1.5}
+  form{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;margin-top:16px}
+  input{font:inherit;padding:12px 14px;border-radius:10px;border:0;min-width:260px}
+  button{font:inherit;font-weight:600;padding:12px 22px;border-radius:10px;border:0;background:var(--accent);color:#1d1b4b;cursor:pointer}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>Visitors: scan to enter</h1>
+<p class="lead" id="lead">Point your phone camera at the code for your phone.</p>
+<div class="codes" id="codes" hidden>
+  <div class="card"><div id="c-android" role="img" aria-label="QR code for Android phones"></div><b>Android</b><span>Open with Chrome</span></div>
+  <div class="card"><div id="c-ios" role="img" aria-label="QR code for iPhones"></div><b>iPhone</b><span>Open with Safari</span></div>
+</div>
+<p class="msg" id="msg" hidden></p>
+<form id="keyform" hidden><input id="key" type="password" autocomplete="off" placeholder="Host key" aria-label="Host key"><button>Show the codes</button></form>
+<p class="note" id="note" hidden></p>
+<script>
+const q = new URLSearchParams(location.search);
+const get = () => { try { return JSON.parse(sessionStorage.getItem('si:host')); } catch { return null; } };
+let key = q.get('key') || q.get('host') || get() || '';
+if (key) { try { sessionStorage.setItem('si:host', JSON.stringify(key)); history.replaceState(null, '', location.pathname); } catch {} } // the key is not left in the address bar
+const $ = (id) => document.getElementById(id);
+let last = '', timer = 0;
+function say(text, askKey) { $('codes').hidden = true; $('msg').hidden = false; $('msg').textContent = text; $('keyform').hidden = !askKey; $('note').hidden = true; }
+async function refresh() {
+  clearTimeout(timer); timer = setTimeout(refresh, 5000);
+  if (!key) return say('Enter the host key to show the entrance codes.', true);
+  try {
+    const r = await fetch('/api/gate?key=' + encodeURIComponent(key), { cache: 'no-store' }), j = await r.json().catch(() => ({}));
+    if (r.status === 403) { key = ''; try { sessionStorage.removeItem('si:host'); } catch {} return say(j.error || 'That host key is not right.', true); }
+    if (!j.on) return say('The entrance gate is off, so visitors can enter with a plain link. To turn it on, set HOST_KEY on the server and leave VISITOR_GATE unset.', false);
+    $('msg').hidden = true; $('keyform').hidden = true; $('codes').hidden = false;
+    const sig = j.android.url + j.ios.url;
+    if (sig !== last) { last = sig; $('c-android').innerHTML = j.android.svg; $('c-ios').innerHTML = j.ios.svg; }
+    $('note').hidden = false; $('note').textContent = `The codes change by themselves every ${j.every} seconds. A code stops working about ${Math.round(j.validSeconds / 60 * 10) / 10} minutes after it was shown, so a picture of it sent to someone far away will not let them in. Keep this screen on.`;
+  } catch { say('Cannot reach the server. Trying again…', false); }
+}
+$('keyform').addEventListener('submit', (e) => { e.preventDefault(); key = $('key').value.trim(); try { sessionStorage.setItem('si:host', JSON.stringify(key)); } catch {} refresh(); });
+refresh();
+try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { try { navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {}); } catch {} refresh(); } });
+</script>
+</body>
+</html>

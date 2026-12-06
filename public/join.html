@@ -23,11 +23,19 @@
   <p class="small noprint"><a href="./">Back to the venue</a></p>
   <h1>Join by QR code</h1>
   <p class="muted">Scan with the phone's camera to open the interpreter in its browser. Nothing has to be installed.</p>
+  <div id="visitors">
   <h2 style="margin-top:22px">Visitors</h2>
   <p class="muted small">No pass needed. Visitors listen and read in their own language. Both codes open the same venue; each shows the tips for that kind of phone.</p>
   <div class="qrs two">
     <div class="qrc"><img id="q-android" alt="QR code for visitors with an Android phone"><b>Visitors · Android</b><small>Best in Chrome</small></div>
     <div class="qrc"><img id="q-ios" alt="QR code for visitors with an iPhone"><b>Visitors · iPhone</b><small>Best in Safari</small></div>
+  </div>
+  </div>
+  <div id="gated" hidden>
+  <h2 style="margin-top:22px">Visitors</h2>
+  <p class="muted small">Visitors come in only by scanning a live code that changes every few seconds, so a link cannot be passed on. Show it on a screen at the entrance (Android and iPhone codes side by side):</p>
+  <p class="noprint"><a class="btn primary" href="gate.html">Open the entrance gate screen</a></p>
+  <p class="muted small">It asks for the host key. Printed pictures of the live code stop working within a few minutes.</p>
   </div>
   <h2 style="margin-top:28px">Delegates and guides</h2>
   <p class="muted small">They choose Delegate or Guide after scanning and type the pass.</p>
@@ -42,8 +50,11 @@ const q = new URLSearchParams(location.search), space = q.get('space');
 const sp = space && space !== 'main' ? `space=${encodeURIComponent(space)}` : '';
 const qr = (extra) => '/api/qr?' + [extra, sp].filter(Boolean).join('&');
 document.getElementById('q-all').src = qr('');
-document.getElementById('q-android').src = qr('as=visitor&d=android');
-document.getElementById('q-ios').src = qr('as=visitor&d=ios');
+fetch('/api/config').then((r) => r.json()).then((c) => {
+  if (c.limits && c.limits.visitorGate) { document.getElementById('visitors').hidden = true; document.getElementById('gated').hidden = false; return; }
+  document.getElementById('q-android').src = qr('as=visitor&d=android');
+  document.getElementById('q-ios').src = qr('as=visitor&d=ios');
+}).catch(() => {});
 document.getElementById('url').textContent = location.origin;
 fetch('venues/naveed/venue.json').then((r) => r.json()).then((v) => {
   const box = document.getElementById('rooms');
