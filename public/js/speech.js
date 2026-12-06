@@ -158,10 +158,10 @@ export class Voice {
     const vs = this.deviceVoices || speechSynthesis.getVoices(), want = locale.toLowerCase().replace('_', '-'), base = want.split('-')[0];
     return vs.find((v) => v.lang.toLowerCase().replace('_', '-') === want) || vs.find((v) => v.lang.toLowerCase().split(/[-_]/)[0] === base) || null;
   }
-  /** 'server' | 'device' | null : how this language will be voiced on this device. */
-  how(lang, locale) { return lang && lang.voice ? 'server' : (this.deviceVoice(locale) ? 'device' : null); }
+  /** 'server' | 'device' | null : how this language will be voiced on this device. own: this device's voice is used first where it has one. */
+  how(lang, locale, own = false) { const dev = !!this.deviceVoice(locale), srv = !!(lang && lang.voice); return own && dev ? 'device' : srv ? 'server' : dev ? 'device' : null; }
 
-  say(item) { // {url?, text, locale}
+  say(item) { // {url?, text, locale, own?}  own: use this device's voice first, the server's only if the device has none
     if (this.paused) return;
     this.queue.push(item);
     while (this.queue.length > 4) this.queue.shift(); // fallen behind: skip the oldest so the voice stays close to live
@@ -171,7 +171,9 @@ export class Voice {
   /** Plays one sample and reports how it was voiced: 'server', 'device', or null when this device cannot voice the language. */
   async test(item) {
     this.unlock(); this.stop();
+    if (item.own && this.deviceVoice(item.locale)) { try { await this.#speak(item, 1); return 'device'; } catch { /* try the server voice */ } }
     if (item.url) { try { await this.#play(item.url, 1); return 'server'; } catch { /* try the device voice */ } }
+    if (item.own) return null;
     try { await this.#speak(item, 1); return 'device'; } catch { return null; }
   }
   pause(on) { this.paused = on; if (on) this.stop(); }
@@ -180,8 +182,10 @@ export class Voice {
     if (this.busy) return; const item = this.queue.shift(); if (!item) return;
     this.busy = true;
     const rate = this.queue.length >= 2 ? 1.2 : 1;
-    try { if (item.url) await this.#play(item.url, rate); else await this.#speak(item, rate); }
-    catch { if (item.url) { try { await this.#speak(item, rate); } catch { /* captions only */ } } }
+    // two ways to voice a phrase; whichever comes first is tried, and the other is the way out if it fails
+    const own = () => this.#speak(item, rate), server = () => (item.url ? this.#play(item.url, rate) : Promise.reject(new Error('no server voice')));
+    const order = item.own && this.deviceVoice(item.locale) ? [own, server] : item.url ? [server, own] : [own];
+    for (const way of order) { try { await way(); break; } catch { /* next way; captions only when none works */ } }
     this.busy = false; this.#next();
   }
   #play(url, rate) {

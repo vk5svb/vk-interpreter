@@ -36,7 +36,7 @@ async function run() {
     $('#voices').append(el('tr', {}, el('td', {}, x.name), el('td', { class: x.engine ? 'ok' : 'bad' }, x.engine ? `Yes (${x.engine})` : 'No'), el('td', {}, btn, res)));
   }
   const tr = r.engines.translate.map((e) => (NAMES[e.name] || e.name) + (e.model ? ` (${e.model})` : '')).join(', then ') || 'none';
-  $('#engines').textContent = `Translation, in order of use: ${tr}. Voices: ${r.engines.voices.join(', ') || 'none on the server'}. Speech recognition: each person's browser${r.engines.serverStt ? ', with Google as a fallback for browsers that have none' : ''}. ${r.languages.length} languages are listed.`;
+  $('#engines').textContent = `Translation, in order of use: ${tr}. Voices: ${r.engines.voices.map((n) => n + ((r.engines.voiceModels || {})[n] ? ` (${r.engines.voiceModels[n]})` : '')).join(', ') || 'none on the server'}. Speech recognition: each person's browser${r.engines.serverStt ? ', with Google as a fallback for browsers that have none' : ''}. ${r.languages.length} languages are listed.`;
 }
 $('#key-form').addEventListener('submit', (e) => { e.preventDefault(); key = $('#key').value; run(); });
 run();

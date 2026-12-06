@@ -107,6 +107,21 @@ function fillRoomSelect(select, value, none) {
   for (const g of S.venue.groups || ['Rooms']) { const og = el('optgroup', { label: g }); for (const z of S.venue.zones.filter((q) => (q.group || 'Rooms') === g)) og.append(el('option', { value: z.id }, z.sub ? `${z.name} · ${z.sub}` : z.name)); if (og.children.length) select.append(og); }
   select.value = value && zoneOf(value) ? value : '';
 }
+/** Visitors enter by scanning the live code at the entrance. The scanned code is swapped for a ticket that lives only in this tab. */
+const GATE_MSG = 'Visitors enter by scanning the QR code on the screen at the entrance. Please scan it with your phone camera.';
+const ticketOk = (t) => /^\d{10,16}\./.test(t || '') && Number(String(t).split('.')[0]) > Date.now();
+function gateSetup(on) {
+  const g = { on, ticket: '', note: '', ready: Promise.resolve() };
+  if (!on) return g;
+  const saved = store.get('si:gate', sessionStorage); if (ticketOk(saved)) g.ticket = saved;
+  const t = params.get('t');
+  if (t) {
+    g.ready = api(`/api/gate/enter?t=${encodeURIComponent(t)}`).then((r) => { g.ticket = r.ticket || ''; store.set('si:gate', g.ticket, sessionStorage); g.note = ''; })
+      .catch((err) => { g.note = err.message; })
+      .finally(() => { try { const u = new URL(location.href); u.searchParams.delete('t'); history.replaceState(null, '', u); } catch { /* ignore */ } }); // the code is not left in the address bar
+  }
+  return g;
+}
 function setupJoin() {
   const profile = store.get('si:profile') || {}, country = $('#j-country'), free = S.cfg.limits.visitorFreeEntries;
   country.append(el('option', { value: '' }, 'Prefer not to say'), ...COUNTRIES.map((c) => el('option', { value: c.cc }, c.name)));
@@ -114,6 +129,7 @@ function setupJoin() {
   fillLanguageSelect($('#j-lang'), S.cfg, profile.lang || guessLanguage(S.cfg));
   fillRoomSelect($('#j-charge'), profile.charge, 'I will choose inside');
   $('#j-name').value = profile.name || '';
+  const gate = S.gate = gateSetup(!!S.cfg.limits.visitorGate && !HOST_KEY);
   const needPhone = S.cfg.limits.requirePhone && !HOST_KEY; $('#f-phone').hidden = !needPhone; $('#j-phone').value = profile.phone || '';
   // a plain tip for the phone in hand (the QR codes for Android and iPhone lead here too)
   const tip = $('#j-tip'), d = isIOS ? 'ios' : isAndroid ? 'android' : params.get('d'), safari = isIOS && !/CriOS|FxiOS|EdgiOS|OPiOS|FBAN|FBAV|Instagram|Line\//i.test(navigator.userAgent);
@@ -122,7 +138,7 @@ function setupJoin() {
   joinAvatar = avatarPicker($('#j-avatar'), country.value, profile.avatar);
   country.addEventListener('change', () => { joinAvatar.country = country.value; joinAvatar.draw(); });
   const HINTS = {
-    visitor: `No pass needed. You listen and read in your own language. ${free} free entries a day; after that a guide lets you in.${S.cfg.limits.sessionMinutes ? ` Each visit lasts up to ${S.cfg.limits.sessionMinutes / 60} hours.` : ''}`,
+    visitor: `${gate.on ? 'Scan the QR code at the entrance to come in. ' : ''}No pass needed. You listen and read in your own language. ${free} free entries a day; after that a guide lets you in.${S.cfg.limits.sessionMinutes ? ` Each visit lasts up to ${S.cfg.limits.sessionMinutes / 60} hours.` : ''}`,
     delegate: 'You listen, speak and type, in your own language. Enter the pass for delegates.',
     guide: 'You look after one room: you can always speak, mute the room, and let delegates speak. Enter the pass for guides.',
   };
@@ -131,21 +147,30 @@ function setupJoin() {
     role = r; for (const b of $$('#j-role button')) b.setAttribute('aria-checked', b.dataset.v === r);
     $('#j-role-hint').textContent = HOST_KEY ? 'You opened the organiser link: you will enter with the controls of a guide in every room.' : HINTS[r];
     $('#f-pass').hidden = r === 'visitor' || !!HOST_KEY; $('#f-charge').hidden = r !== 'guide' || !!HOST_KEY; $('#join-err').textContent = '';
+    gateNote();
   };
+  // the "scan the code" note: shown when a visitor has no ticket, and taken away again once the scanned code has been accepted
+  let settled = !params.get('t'), noted = false; // with a code in the address we wait for the answer before saying anything
+  const gateNote = () => {
+    const need = gate.on && role === 'visitor' && !gate.ticket, err = $('#join-err');
+    if (need && settled) { err.textContent = gate.note || GATE_MSG; noted = true; } else if (!need && noted) { err.textContent = ''; noted = false; }
+  };
+  gate.ready.then(() => { settled = true; gateNote(); });
   for (const b of $$('#j-role button')) b.addEventListener('click', () => setRole(b.dataset.v));
   setRole(role);
   $('#join').addEventListener('cancel', (e) => e.preventDefault());
   $('#test-sound').addEventListener('click', () => testSound($('#j-lang').value, country.value, $('#test-result'), $('#test-sound')));
   $('#j-lang').addEventListener('change', () => { $('#test-result').textContent = ''; });
-  $('#join-form').addEventListener('submit', (e) => {
+  $('#join-form').addEventListener('submit', async (e) => {
     e.preventDefault(); voice.unlock();
     const j = { role, name: $('#j-name').value.trim(), country: country.value, lang: $('#j-lang').value, avatar: joinAvatar.value, charge: role === 'guide' ? $('#j-charge').value || undefined : undefined, device: deviceId(), phone: needPhone ? $('#j-phone').value.trim() : undefined };
     if (!j.name) { $('#join-err').textContent = 'Please enter your name.'; return; }
     if (needPhone) { const bad = phoneProblem(j.phone); if (bad) { $('#join-err').textContent = bad; $('#j-phone').focus(); return; } }
     if (role !== 'visitor' && !HOST_KEY && !$('#j-pass').value.trim()) { $('#join-err').textContent = 'Please enter the pass.'; $('#j-pass').focus(); return; }
+    if (role === 'visitor' && gate.on) { await gate.ready; if (!ticketOk(gate.ticket)) { gate.ticket = ''; $('#join-err').textContent = gate.note || GATE_MSG; return; } }
     store.set('si:profile', j); // the pass itself is kept only for this browser tab
     $('#join-err').textContent = ''; $('#join-go').disabled = true; $('#join-go').textContent = 'Entering…';
-    connect({ ...j, pass: role === 'visitor' ? undefined : $('#j-pass').value });
+    connect({ ...j, pass: role === 'visitor' ? undefined : $('#j-pass').value, ticket: role === 'visitor' && gate.on ? gate.ticket : undefined });
   });
   $('#waiting-cancel').addEventListener('click', () => { send({ type: 'cancel' }); dropSocket(); showJoin(''); });
 }
@@ -156,13 +181,18 @@ function showJoin(err) {
   if (!$('#join').open) $('#join').showModal();
 }
 function dropSocket() { const ws = S.ws; S.ws = null; clearInterval(S.pinger); if (ws) { try { ws.close(); } catch { /* ignore */ } } }
+/** Visitors hear through their own phone's voice first (it costs nothing); the server's voice is the way out where a phone has none. */
+function ownVoice(role) { return role === 'visitor' && ((S.cfg && S.cfg.limits) || {}).visitorVoice !== 'server'; }
+const roleNow = () => { const b = $('#j-role [aria-checked="true"]'); return b ? b.dataset.v : null; };
+/** Only guides are sent this: an engine has reached its limit, or is back. */
+function renderEngines(notes) { const n = $('#engine-note'); n.hidden = !(notes && notes.length); n.textContent = ''; for (const t of notes || []) n.append(el('p', {}, t)); }
 /** Plays a sample sentence in a language, the same way other people will be voiced, and says plainly what happened. */
 async function testSound(langId, country, out, btn) {
   const l = L(langId); btn.disabled = true; out.textContent = 'Playing…';
   try {
     const s = await api(`/api/sample/${encodeURIComponent(langId)}`);
     out.textContent = s.text;
-    const how = await voice.test({ url: s.audio ? `/api/sample/${encodeURIComponent(langId)}/audio` : null, text: s.text, locale: speechLocale(l, country) });
+    const how = await voice.test({ url: s.audio ? `/api/sample/${encodeURIComponent(langId)}/audio` : null, text: s.text, locale: speechLocale(l, country), own: ownVoice(S.me ? S.me.role : roleNow()) });
     out.textContent = how ? `"${s.text}"` : `This device has no ${l.name} voice. You will read other people in ${l.name}, but not hear them.`;
     if (how && !s.translated) out.textContent += ' (Translation is not set up yet, so this was in English.)';
   } catch (err) { out.textContent = `Could not play the test: ${err.message}`; }
@@ -219,7 +249,7 @@ const on = {
     $('#waiting-guides').textContent = m.guides ? 'Keep this page open. You will enter as soon as a guide agrees.' : 'No guide is online right now. Keep this page open, or ask at the registration desk.';
     if (!$('#join').open) $('#join').showModal();
   },
-  refused(m) { store.del(sessionKey(), sessionStorage); dropSocket(); S.me = null; showJoin(m.msg); if (m.code === 'pass') $('#j-pass').select(); if (m.code === 'phone') $('#j-phone').select(); },
+  refused(m) { store.del(sessionKey(), sessionStorage); dropSocket(); S.me = null; if (m.code === 'gate') { store.del('si:gate', sessionStorage); if (S.gate) S.gate.ticket = ''; } showJoin(m.msg); if (m.code === 'pass') $('#j-pass').select(); if (m.code === 'phone') $('#j-phone').select(); },
   // The server sends only what changed: the people of my room, the numbers of every room, my own card, visitors waiting (guides).
   state(m) {
     if (m.people) S.people = m.people;                        // the whole room (on arriving or walking in)
@@ -255,6 +285,7 @@ const on = {
   },
   about(m) { if (!S.about || !m.id || S.about.id !== m.id) $('#about').classList.remove('open'); S.about = m.id ? m : null; renderAbout(); },
   notice(m) { toast(m.msg, 5500); },
+  engines(m) { renderEngines(m.notes); },
   error(m) { if (m.code === 'floor' && S.talk !== 'live') return; toast(m.msg, 4200); if (m.code === 'floor' || m.code === 'muted') stopTalking(true); },
   left(m) { backToWelcome(m && m.msg); },
   removed(m) { store.del(sessionKey(), sessionStorage); gone('You have left the venue', m.msg); },
@@ -265,7 +296,7 @@ const on = {
 function backToWelcome(msg) {
   store.del(sessionKey(), sessionStorage); stopTalking(true); voice.stop(); hideLive(); dropSocket();
   S.me = null; S.endAt = 0; tickTimer(); S.people = []; S.floors = {}; S.rooms = {}; S.requests = []; S.about = null; S.seen.clear();
-  $('#log').textContent = ''; $('#empty').hidden = false; $('#here').textContent = ''; delete $('#here').dataset.sig; delete $('#guide-bar').dataset.sig; $('#guide-bar').hidden = true; $('#room-note').hidden = true; $('#about').hidden = true;
+  $('#log').textContent = ''; $('#empty').hidden = false; $('#here').textContent = ''; delete $('#here').dataset.sig; delete $('#guide-bar').dataset.sig; $('#guide-bar').hidden = true; renderEngines(null); $('#room-note').hidden = true; $('#about').hidden = true;
   $('#room-name').textContent = '…'; $('#room-sub').textContent = 'You have left the venue.'; $('#where-name').textContent = '…'; $('#me-name').textContent = 'Me';
   for (const d of $$('dialog[open]')) d.close();
   map.update({ people: [], me: null, floors: {}, rooms: {} }); map.view('venue'); pressView('venue'); renderRooms(); closeRooms();
@@ -304,7 +335,7 @@ function speak(u, forced) {
   const translated = u.tr != null;
   if (!forced) { if (!prefs.sound || S.talk === 'live') return; if (!translated && !(prefs.same && u.lang === u.src)) return; }
   voice.unlock();
-  voice.say({ url: u.audio ? `/api/tts/${S.code}/${u.id}/${encodeURIComponent(u.lang)}` : null, text: u.tr ?? u.text, locale: speechLocale(L(u.lang), S.me.country) });
+  voice.say({ url: u.audio ? `/api/tts/${S.code}/${u.id}/${encodeURIComponent(u.lang)}` : null, text: u.tr ?? u.text, locale: speechLocale(L(u.lang), S.me.country), own: ownVoice(S.me.role) });
 }
 function showLive(name, text) {
   const box = $('#live'); box.hidden = false; box.querySelector('b').textContent = `${name} is speaking…`; box.querySelector('span').textContent = text;
@@ -378,7 +409,7 @@ function renderMe() {
 }
 function renderSound() {
   if (!S.me) return;
-  const l = L(S.me.lang), how = voice.how(l, speechLocale(l, S.me.country)), line = $('#sound-line');
+  const l = L(S.me.lang), how = voice.how(l, speechLocale(l, S.me.country), ownVoice(S.me.role)), line = $('#sound-line');
   line.classList.toggle('warn', prefs.sound && !how);
   $('#sound-text').textContent = !prefs.sound ? 'Sound is off: text only.' : how ? `Sound is on: you hear others in ${l.name}.` : `No ${l.name} voice on this device: text only.`;
   $('#sound-toggle').textContent = prefs.sound ? 'Turn sound off' : 'Turn sound on';
