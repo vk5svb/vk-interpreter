@@ -4,12 +4,13 @@
 // Most people stand in one hall and listen while a guide speaks; the rest walk between rooms.
 // Reports how long a phrase takes to reach everyone, and how many arrive.
 import { WebSocket } from 'ws';
+import { testPhone } from '../server/phone.js';
 const N = +process.argv[2] || 1000, base = (process.argv[3] || 'http://localhost:3000').replace(/^http/, 'ws'), SECONDS = +process.argv[4] || 30;
 const LANGS = ['hi', 'kn', 'ta', 'th', 'ja', 'sw', 'ar', 'es'], ROOMS = ['registration', 'introduction', 'domain-1', 'domain-2', 'domain-3', 'central-vistara', 'rtd'];
 const lat = []; let got = 0, states = 0, bytes = 0, open = 0, failed = 0;
 const join = (i, extra) => new Promise((res) => {
   const ws = new WebSocket(`${base}/ws?venue=naveed&space=main`);
-  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', role: 'visitor', name: `Visitor ${i}`, lang: LANGS[i % LANGS.length], phone: String(7000000000 + i), device: `load-${i}`, zone: i % 10 < 6 ? 'main-sabha' : ROOMS[i % ROOMS.length], ...extra })));
+  ws.on('open', () => ws.send(JSON.stringify({ type: 'join', role: 'visitor', name: `Visitor ${i}`, lang: LANGS[i % LANGS.length], phone: testPhone(i), device: `load-${i}`, zone: i % 10 < 6 ? 'main-sabha' : ROOMS[i % ROOMS.length], ...extra })));
   ws.on('message', (d) => {
     bytes += d.length; const m = JSON.parse(d);
     if (m.type === 'welcome') { open++; res(ws); }
