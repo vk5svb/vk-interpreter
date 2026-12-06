@@ -99,5 +99,18 @@ All settings are environment variables. `.env.example` lists every one with a sh
 
 ## QR codes
 
-`docs/qr/` holds three ready pictures (visitors on Android, visitors on iPhone, delegates and guides). They point to
-`https://sabha-interpreter.onrender.com`. After a move to another address, set `PUBLIC_URL` and take new codes from `/join.html`.
+`docs/qr/` holds three ready pictures. The one for delegates and guides stays valid. The two for visitors are from before
+the scan gate: while the gate is on (`HOST_KEY` set and `VISITOR_GATE` not `off`) they no longer let a visitor in. Visitors
+scan the live code on `/gate.html?key=HOST_KEY`, shown on a screen at the entrance. After a move to another address, set
+`PUBLIC_URL` and take new codes from `/join.html`.
+
+## Testing on a free Gemini key
+
+A free key has a small daily allowance. To make it last:
+
+- Set `GEMINI_TTS=off`. The free voice allowance is the first to run out, and refused voice requests still count. Phones then read aloud with their own voice.
+- One phrase is one translation request, whatever the number of languages. Voice is one request per language per phrase.
+- `MOCK_TRANSLATE=1` uses no key at all (translations look like `[hi] text`): good for checking the gate, rooms and countdown.
+- The allowance returns at midnight Pacific time (about 1:30 pm in India).
+
+When a limit is reached the app carries on with the next engine and with the phones' own voices, and guides see a note.
