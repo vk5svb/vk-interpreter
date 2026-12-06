@@ -1,6 +1,6 @@
 {
   "name": "sabha-interpreter",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Live multilingual interpretation room on a 3D venue map",
   "private": true,
   "type": "module",

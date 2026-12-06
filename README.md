@@ -97,10 +97,12 @@ A free instance sleeps after 15 minutes with nobody connected, can restart at an
 ## For organisers
 
 - **Organiser link.** Open the app as `https://your-address/?host=YOUR_HOST_KEY`. An organiser has a guide's controls in every room, can remove a person, and can download the full record (CSV, originals plus every translation) from their own card.
-- **One person, one phone.** Everyone types a mobile number on the welcome screen (`REQUIRE_PHONE=off` to drop this). A number can be in the venue once: a second phone with the same number is refused until the first leaves. A visitor's free entries (`VISITOR_FREE_ENTRIES`, default 3 a day) are counted against the number, so clearing the browser no longer resets them. Only a fingerprint of the number is kept, never the number itself, and nobody sees it. **Known limit:** numbers are not checked by SMS, so someone can type a different number. A real lock needs a one-time code by SMS (a paid SMS service) or a signed pass handed out at registration. (Limiting by IP address would not work: everyone on the venue's Wi-Fi shares one address.)
+- **Visitors scan to enter.** With `HOST_KEY` set, a visitor gets in only by scanning the live QR code on the entrance screen. Open `https://your-address/gate.html?key=YOUR_HOST_KEY` on a screen at the door: the code changes every `GATE_SECONDS` (30) and an old one stops working after about 2.5 minutes, so a link or a photo passed around later is refused. Delegates and guides are not affected (they have the pass). `VISITOR_GATE=off` turns it off. **Known limit:** a photo of the live code sent to someone within those 2.5 minutes still works; a shorter `GATE_SECONDS` (for example 15) and a steward at the door narrow that.
+- **One person, one phone.** A phone can hold one person at a time (`ONE_DEVICE`): a second person on the same phone is refused until the first taps Leave. A visitor's free entries (`VISITOR_FREE_ENTRIES`, default 3 a day) are counted against the phone's browser and a cookie set by the server. No mobile number is asked any more (`REQUIRE_PHONE=on` brings it back). **Known limit:** a web page cannot read a phone's hardware identity, so another browser or a private window counts as another phone; with the scan gate on, each such try needs a fresh scan at the entrance.
+- **When an engine reaches its limit.** The engine is rested (a minute, longer each time it is still refused) and the next one takes over; if the server voice is refused, phones use their own voice. **Only guides see a note about it** in their room panel, and it disappears when the engine is back. Listeners are not shown anything.
 - **Session length.** Each person's visit lasts `SESSION_MINUTES` (default 150, that is 2.5 hours; `0` = no limit). They get a reminder five minutes before and are then returned to the welcome screen, from where they can enter again (for a visitor that uses one more entry). Organisers have no limit.
 - **Explanations of the seven domains.** Put the text in `public/venues/naveed/venue.json`: each room has `name`, `about` (the text) and `aboutLang` (the language it is written in, for example `"en"` or `"hi"`). Rename "Domain 1" to the real name there too. The room's guide can also write a text in the app, but that is kept only until the server restarts.
-- **QR codes.** Open `/join.html` for a printable page: two codes for visitors (Android and iPhone; both open the same venue with Visitor chosen, each with that phone's tips), one for delegates and guides, and one for each room's door (a scan lands in that room). Nothing is installed: the codes open the web page. Set `PUBLIC_URL` to the address people should open if the server sits behind another domain.
+- **QR codes.** Open `/join.html` for a printable page: one code for delegates and guides, and one for each room's door (a scan lands in that room). With the scan gate on, visitors have no printed code: their code is the live one on `/gate.html`, and the page says so. (The two visitor pictures in `docs/qr/` are from before the gate and no longer let a visitor in while it is on.) Nothing is installed: the codes open the web page. Set `PUBLIC_URL` to the address people should open if the server sits behind another domain.
 - **Copy the conversation.** Delegates and guides have a Copy chat button: everything said in the room they are in, with date and time, in their language with the original under it.
 - **A separate copy of the venue** for a rehearsal or a second event: `https://your-address/?space=rehearsal`. People in it do not see or hear the main venue.
 - **Earphones for everyone** in the hall, or the next microphone picks up the translated voice.
@@ -136,10 +138,12 @@ the rooms are drawn as coloured floors. Open it with `?venue=<id>` or set `DEFAU
 - **iPhones.** Speech works in Safari with the phone's own recogniser. In other iPhone browsers, or when Dictation is off or the language is not offered, the app records short clips and the server recognises them (needs a Google or Gemini key). Sound is unlocked by the Test sound tap; the silent switch must be off for the phone's own voice.
 - **Crowds.** Everyone receives a few numbers about every room, and the people (at most 80) only of the room they stand in, sent as changes. A phrase is translated once per language and put into one message per language. In a room with more than `SERVER_VOICE_MAX` (150) people, listeners use their phone's own voice so the server does not send audio to thousands. `node tools/load.mjs 5000 http://localhost:3000` checks a server with pretend visitors: on a 2-core test machine, 10,000 people at once (6,000 in one hall) received each phrase within about 0.1 s, with test translations and no real phones. That is one server; beyond roughly that, or for 1 lakh people at the same moment, the venue would have to be split over several servers, which this code does not do.
 
-## One person, one phone, and the time limit
+## The entrance, one person per phone, sound, and the time limit
 
-- **Mobile number.** Everyone enters their mobile number. It must be a real mobile number of its country (rules from libphonenumber: for India, 10 digits starting with 6 to 9; from abroad, written with + and the country code). Made-up numbers such as 9999999999, 1234567890 or 9876543210 are refused (`PHONE_STRICT=off` allows them). A number can be in the venue once. Only a fingerprint of the number is kept, never the number. No SMS code is sent, so this does not prove the number is the person's own; `docs/HOSTING.md` says what an SMS code would need.
-- **Visitor entries.** A visitor's free entries are counted against the mobile number, the browser's ID and a cookie set by the server, so typing another number or clearing the browser alone does not give new entries.
+- **The entrance screen.** `/gate.html?key=HOST_KEY` shows two live codes (Android, iPhone). A scan gives the phone a ticket for 20 minutes to fill in the welcome screen; the ticket is checked again by the server when the person enters.
+- **One person per phone.** See "For organisers". Reloading the page, or the phone waking up, returns the same person to their place; it is not a second person.
+- **Visitors and sound.** A visitor's phone reads the translation aloud with its own voice (`VISITOR_VOICE=device`), so visitors add nothing to the voice bill; where the phone has no voice for the language, the server voice is used so the visitor still hears. Delegates and guides hear the server voice, and their phone's own voice whenever the server voice is not available.
+- **Mobile number (off by default).** With `REQUIRE_PHONE=on` everyone enters a mobile number. It must be a real mobile number of its country (rules from libphonenumber); made-up numbers such as 9999999999 are refused (`PHONE_STRICT=off` allows them). Only a fingerprint is kept. No SMS code is sent, so this does not prove the number is the person's own; `docs/HOSTING.md` says what an SMS code would need.
 - **Time limit.** Each visit lasts `SESSION_MINUTES` (150). A countdown is always on screen under the room name; it turns amber at 15 minutes and red at 5, a reminder appears 5 minutes before the end, and then the person is back at the welcome screen. Organisers have no limit.
 
 ## Limits and safety
@@ -154,10 +158,11 @@ the rooms are drawn as coloured floors. Open it with `?venue=<id>` or set `DEFAU
 npm test
 ```
 
-51 tests: the Thai-delegate case, per-language fan-out, the three kinds of people and their passes,
+69 tests: the Thai-delegate case, per-language fan-out, the three kinds of people and their passes,
 a visitor being listen-only, a guide muting a room and answering a raised hand, visitor entry limits,
 leaving, walking between rooms, domain explanations, turn-taking, the microphone staying on, reconnecting,
-saved state and record across a restart, join QR codes, the mobile number check, the countdown, engine failure, the
+saved state and record across a restart, join QR codes, the scan gate, one person per phone, the mobile number check,
+the countdown, engine failure, an engine reaching its limit (backup engine, phone voice, the note for guides only), the
 request format of every engine (against a recorded stand-in, not the live services), and the setup check.
 
 ## Layout of the code
@@ -167,6 +172,7 @@ server/index.js        web server, REST, live connection, setup check
 server/rooms.js        the venue space: people, rooms, turns, fan-out, explanations
 server/translate.js    engine choice, batching, cache, fallback
 server/speech.js       server voices and fallback recognition
+server/gate.js         the live entrance code and the ticket a scan gives
 server/phone.js        the mobile number check
 server/providers/      one small file per engine
 server/languages.js    the language list (about 100, plus whatever Google adds)
