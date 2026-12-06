@@ -8,9 +8,9 @@ import { testPhone } from '../server/phone.js';
 
 const quiet = { info() {}, warn() {}, log() {} };
 let phones = 0;
-export async function startApp({ provider = mockTranslate(), tts = [], hostKey = 'host-secret', dataDir = null } = {}) {
-  cfg.hostKey = hostKey;
-  const translator = new Translator([provider], { log: quiet }), speech = new Speech({ tts, log: quiet });
+export async function startApp({ provider = mockTranslate(), providers = null, tts = [], hostKey = 'host-secret', dataDir = null, gate = false, requirePhone = true, gateSeconds = 30 } = {}) {
+  cfg.hostKey = hostKey; cfg.visitorGate = gate; cfg.requirePhone = requirePhone; cfg.gateSeconds = gateSeconds; cfg.oneDevice = true; // tests turn the visitor gate on only where they test it
+  const translator = new Translator(providers || [provider], { log: quiet }), speech = new Speech({ tts, log: quiet });
   const app = await createApp({ engines: { translator, speech }, log: quiet, dataDir });
   await new Promise((r) => app.server.listen(0, r));
   const port = app.server.address().port, base = `http://127.0.0.1:${port}`;

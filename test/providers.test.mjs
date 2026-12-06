@@ -144,13 +144,13 @@ test('a rejected Google key is reported with the reason and a fix, not silently 
   // the Google key is rejected by both Cloud Translation and Gemini: one clear problem, plus "no working engine" and "no voices"
   let app = await createApp({ engines: { translator: new Translator([mk('google'), mk('gemini'), free], { log: quiet }), speech: new Speech({ tts: [ttsBad], log: quiet }) }, log: quiet, borrowedGeminiKey: true });
   let p = app.problems(); app.hub.close();
-  assert.deepEqual(p.map((x) => `${x.kind}:${x.name}`), ['translate:none', 'translate:google', 'voice:google', 'voice:none']);
+  assert.deepEqual(p.map((x) => `${x.kind}:${x.name}`), ['translate:none', 'translate:google', 'voice:google', 'voice:none', 'gate:gate']); // the last: no HOST_KEY here, so the visitors' gate cannot be on
   assert.match(p[1].fix, /enable "Cloud Translation API"/); assert.match(p[2].fix, /Cloud Text-to-Speech API/); assert.match(p[1].reason, /disabled/);
   // the same key works as a Gemini key: Cloud Translation being off is then not a fault
   const gemOk = { name: 'gemini', model: 'gemini-3.5-flash-lite', init: async () => 'm', supports: () => true, translate: async () => 'x' };
   app = await createApp({ engines: { translator: new Translator([mk('google'), gemOk, free], { log: quiet }), speech: new Speech({ tts: [], log: quiet }) }, log: quiet, borrowedGeminiKey: true });
   p = app.problems(); app.hub.close();
-  assert.deepEqual(p.map((x) => `${x.kind}:${x.name}`), ['voice:none']);
+  assert.deepEqual(p.map((x) => `${x.kind}:${x.name}`), ['voice:none', 'gate:gate']);
 });
 
 test('Gemini voices: picks the speech model, returns playable WAV', async () => {
