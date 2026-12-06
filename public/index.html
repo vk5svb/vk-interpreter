@@ -19,6 +19,7 @@
 <div id="where" class="card">
   <div id="where-text"><span class="lbl">You are in</span><b id="where-name">…</b></div>
   <button class="btn" id="open-rooms">Rooms</button>
+  <button class="btn" id="prev-room" hidden><span aria-hidden="true">◀</span><span class="t"> Previous</span></button>
   <button class="btn primary" id="next-room" hidden></button>
 </div>
 <!-- every room in walking order: how many people are in it, and whether its microphone is open -->
@@ -41,7 +42,8 @@
 <aside id="panel" class="card" aria-label="This room">
   <header id="room-head">
     <div class="top">
-      <div><h1 id="room-name">…</h1><p id="room-sub">Connecting…</p></div>
+      <div><h1 id="room-name">…</h1><p id="room-sub">Connecting…</p>
+        <p id="timer" hidden role="timer" aria-label="Time left in your visit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2.5 2.5M9 2h6"/></svg>Time left <b id="timer-left">0:00:00</b></p></div>
       <div class="me">
         <button id="me-chip" title="Your details, language and sound"><span class="dot" id="me-dot"></span><span id="me-name">Me</span></button>
         <button class="btn tiny" id="copy-chat" hidden title="Copy everything said in this room, with times">Copy chat</button>
@@ -93,8 +95,8 @@
       <span class="hint" id="j-role-hint"></span></div>
     <label class="field" id="f-pass" hidden><span>Pass</span><input id="j-pass" autocomplete="off" autocapitalize="off" placeholder="The pass given by the organisers"></label>
     <label class="field"><span>Your name</span><input id="j-name" maxlength="40" required autocomplete="name"></label>
-    <label class="field" id="f-phone" hidden><span>Mobile number</span><input id="j-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="For example 98765 43210">
-      <span class="hint">One person, one phone: a number can be in the venue once. It is not shown to anyone and not stored.</span></label>
+    <label class="field" id="f-phone" hidden><span>Mobile number</span><input id="j-phone" type="tel" inputmode="tel" maxlength="20" autocomplete="tel" placeholder="Your own 10-digit mobile number">
+      <span class="hint">Your own number: it is checked, and a number can be in the venue once. From outside India, start with + and your country code. It is not shown to anyone and not stored.</span></label>
     <div class="two">
       <label class="field"><span>Country</span><select id="j-country"></select></label>
       <label class="field"><span>Your language</span><select id="j-lang"></select></label>
@@ -141,7 +143,7 @@
     <label class="check"><input type="checkbox" id="m-same"><span>I am joining from somewhere else: also read aloud people who speak my language</span></label>
     <label class="check"><input type="checkbox" id="m-orig"><span>Show the original words under each translation</span></label>
     <div id="host-box" hidden>
-      <p class="note">You are an organiser: you have a guide's controls in every room, you can remove a person, and your session has no time limit. Known limit: mobile numbers are not checked by SMS, so a visitor who types a different number gets fresh free entries.</p>
+      <p class="note">You are an organiser: you have a guide's controls in every room, you can remove a person, and your session has no time limit. Known limit: mobile numbers are checked for being real mobile numbers, but no SMS code is sent, so a person can still type someone else's number.</p>
       <div class="row"><a class="btn tiny" id="dl-record" href="#">Download the record (CSV)</a><a class="btn tiny" href="setup.html" target="_blank" rel="noopener">Setup check</a><a class="btn tiny" href="join.html" target="_blank" rel="noopener">Join QR codes</a></div>
     </div>
     <div class="actions"><button class="btn" type="button" id="save-mine">Save my transcript</button><button class="btn primary" value="save">Save</button></div>
