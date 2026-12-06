@@ -248,7 +248,17 @@ body.is-visitor #composer { grid-template-columns: 1fr; }
 #rooms-card .legend { font-size: 11px; color: var(--muted); margin: 8px 6px 0; line-height: 1.9; }
 #rooms-card .legend .mic { width: 15px; height: 15px; vertical-align: -3px; margin-left: 6px; animation: none; }
 #rooms-card .legend .mic:first-child { margin-left: 0; }
-#next-room { white-space: nowrap; min-width: 0; max-width: min(300px, calc(100vw - 120px)); overflow: hidden; text-overflow: ellipsis; display: block; }
+#next-room { white-space: nowrap; min-width: 0; max-width: min(300px, calc(100vw - 172px)); overflow: hidden; text-overflow: ellipsis; display: block; }
+#prev-room { white-space: nowrap; flex: none; }
+#prev-room[hidden] { display: none; }
+@media (max-width: 860px) { #prev-room .t { display: none; } #prev-room { padding: 8px 12px; } }
+/* time left in this visit: always on screen, counts down every second */
+#timer { display: inline-flex; align-items: center; gap: 6px; margin: 7px 0 0; padding: 3px 10px 3px 7px; border: 1px solid var(--line); border-radius: 999px; background: var(--soft); font-size: 12.5px; color: var(--muted); white-space: nowrap; }
+#timer[hidden] { display: none; }
+#timer svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#timer b { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--ink); font-size: 13.5px; }
+#timer.soon { border-color: #d98a1c; background: #fff4e0; color: #8a5200; } #timer.soon b { color: #8a5200; }
+#timer.last { border-color: #c62f2f; background: #fdeaea; color: #a11d1d; } #timer.last b { color: #a11d1d; }
 #next-room[hidden] { display: none; }
 #open-rooms { display: none; }
 #copy-text { width: 100%; font: 13px/1.45 ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--soft); color: var(--text); }
